@@ -1,0 +1,9 @@
+node_modules/
+web/dist/
+data/
+workspaces/
+demo/
+*.log
+.env
+.env.*
+!.env.example

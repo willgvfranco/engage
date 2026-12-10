@@ -1,0 +1,131 @@
+export type ModelTier = 'opus' | 'sonnet' | 'haiku';
+export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+
+export interface AgentDef {
+  id: string;
+  name: string;
+  room: string;
+  model: ModelTier;
+  effort: Effort;
+  /** Non-essential agents are paused first when the budget gets tight. */
+  essential: boolean;
+  order: number;
+  allowedTools: string[];
+  disallowedTools: string[];
+  prompt: string;
+}
+
+export type Stage =
+  | 'intake'
+  | 'diagnose'
+  | 'plan_review'
+  | 'polish'
+  | 'integrate'
+  | 'revalidate'
+  | 'release'
+  | 'push_review'
+  | 'pushing'
+  | 'done'
+  | 'failed';
+
+export const PIPELINE: Stage[] = [
+  'intake',
+  'diagnose',
+  'plan_review',
+  'polish',
+  'integrate',
+  'revalidate',
+  'release',
+  'push_review',
+  'pushing',
+  'done',
+];
+
+export type RunStatus = 'queued' | 'running' | 'done' | 'failed' | 'stopped';
+
+export interface Usage {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+}
+
+export const ZERO_USAGE: Usage = {
+  inputTokens: 0,
+  outputTokens: 0,
+  cacheReadTokens: 0,
+  cacheWriteTokens: 0,
+};
+
+export interface Project {
+  id: string;
+  name: string;
+  source: string;
+  workdir: string;
+  baseBranch: string | null;
+  stage: Stage;
+  failedStage: Stage | null;
+  error: string | null;
+  githubRepo: string | null;
+  githubUrl: string | null;
+  visibility: 'private' | 'public';
+  pmSessionId: string | null;
+  plan: Plan | null;
+  diagnosis: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface Plan {
+  summary: string;
+  stack: string;
+  grades: Record<string, string>;
+  crew: Record<string, { enabled: boolean; focus: string }>;
+  repo: { name: string; description: string; visibility: 'private' | 'public' };
+}
+
+export interface Run {
+  id: string;
+  projectId: string | null;
+  agentId: string;
+  task: string;
+  model: ModelTier;
+  effort: Effort;
+  status: RunStatus;
+  cwd: string;
+  sessionId: string | null;
+  activity: string | null;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  costUsd: number;
+  toolCalls: number;
+  resultText: string | null;
+  error: string | null;
+  createdAt: number;
+  startedAt: number | null;
+  endedAt: number | null;
+}
+
+export type ApprovalKind = 'plan' | 'push' | 'budget';
+
+export interface Approval {
+  id: string;
+  projectId: string | null;
+  kind: ApprovalKind;
+  title: string;
+  details: Record<string, unknown>;
+  status: 'pending' | 'approved' | 'rejected';
+  note: string | null;
+  createdAt: number;
+  decidedAt: number | null;
+}
+
+export interface ChatMessage {
+  id: string;
+  projectId: string;
+  role: 'user' | 'pm' | 'system';
+  text: string;
+  createdAt: number;
+}

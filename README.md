@@ -1,0 +1,92 @@
+# Engage
+
+Local AI crew that takes a raw, vibe-coded app and ships it portfolio-ready: tests, security, design polish, docs and a GitHub release. Every crew member is a headless Claude Code session running on your own plan, and a deterministic Finance officer keeps spending in check.
+
+```
+You ──► Product Manager ── diagnosis, A–F grades, plan ──► ✋ you approve
+            ├── QA Engineer ─────┐
+            ├── Security Officer ├──► PM merges branches ──► QA revalidates ──► Releaser ──► ✋ you approve ──► GitHub
+            └── Designer ────────┘
+                    (Finance Officer watches every run)
+```
+
+## Crew
+
+| Agent | Uniform | What it does |
+| --- | --- | --- |
+| Product Manager | 🔵 sonnet | Diagnoses the project, grades it, plans the crew's work, resolves merge conflicts, talks with you |
+| QA Engineer | 🔵 sonnet | Unit/integration tests, Playwright E2E, responsive checks at 375/768/1440, CI workflow, bug fixes |
+| Security Officer | 🔵 sonnet | OWASP Top 10 / ASVS L1, secrets in code and git history, dependency audit, RLS, headers, `SECURITY.md` |
+| Designer | 🔵 sonnet | Design tokens, type scale, WCAG AA contrast, consistent components, missing UI states, usability |
+| Releaser | 🔵 sonnet | Cleanup and English naming, lint/format, README, LICENSE, CHANGELOG, semver tag |
+| Finance Officer | 🟡 haiku | Writes spending briefings. Enforcement itself is plain code (see below) |
+
+Uniform color is the model rank: 🔴 opus (command), 🔵 sonnet (science), 🟡 haiku (operations). All agents run with `--effort medium`. You can promote or demote anyone from the UI; it applies to the next run.
+
+Agents are plain Markdown files in [`agents/`](agents/): frontmatter for model, effort and tool permissions, then the prompt. Edit them freely.
+
+## How it stays safe
+
+- **Your original folder is never touched.** Engage copies the project (with git history, without `node_modules`/build output) into `workspaces/<id>/repo` and snapshots uncommitted work in a commit.
+- **One git worktree per crew member** (`engage/qa`, `engage/security`, `engage/designer`), so parallel agents never edit the same checkout. The PM merges them into `engage/integration`.
+- **Headless permissions:** runs use `--permission-mode dontAsk` with an allow-list per agent. No agent may `git push`, add remotes, or call `gh`.
+- **Two human gates:** the plan, and the push. Engage itself pushes, only after you approve. An existing repository gets a branch and a Pull Request, never a direct push to its main branch. A new repository is created **private** by default.
+- **Loopback only:** the API listens on `127.0.0.1`, rejects non-local origins, and mutating calls need an `X-Engage` header.
+
+## Finance rules
+
+Spending is estimated in USD at API prices (on Pro/Max nothing is billed per token; it is a common unit to stay inside the plan's limits). Budgets are editable in the UI.
+
+| Pressure | Effect |
+| --- | --- |
+| 80% | Warning in the top bar |
+| 90% | New runs start one rank lower; at most 2 agents at once |
+| 95% | Only essential crew runs, one at a time (Designer waits) |
+| 100% | Nothing new starts; a budget request lands in your approvals inbox |
+| Circuit breaker | A run above the per-run cost or tool-call limit is killed |
+
+Default budgets: US$ 6 per 5-hour window, US$ 15 per day, US$ 8 per project, US$ 2.50 per run, 250 tool calls per run, 3 agents at once. Calibrate them to your real usage.
+
+## Requirements
+
+- Node.js 24+ (uses the built-in `node:sqlite` and native TypeScript)
+- Git
+- Claude Code CLI, logged in. Engage finds it on `PATH`, in `ENGAGE_CLAUDE_BIN`, or the copy bundled with the Claude desktop app.
+- GitHub CLI (`gh`), logged in, only for the final push
+
+## Getting started
+
+```bash
+npm install
+npm run dev        # API on 127.0.0.1:4317, UI on http://localhost:5180
+```
+
+Click **+ Projeto**, paste a local folder or a git URL, and talk to the PM.
+
+### Demo mode
+
+`npm run demo` runs the whole pipeline against the fake `claude` used by the tests. No model is called, nothing is spent, and data goes to `./demo`.
+
+## Scripts
+
+| Script | Description |
+| --- | --- |
+| `npm run dev` | API with watch + Vite UI |
+| `npm run demo` | Same, with the fake claude |
+| `npm test` | Unit tests and full pipeline tests with the fake claude |
+| `npm run typecheck` | TypeScript check for server and UI |
+| `npm run build` / `npm start` | Build the UI, serve everything from the API port |
+
+## Configuration
+
+| Variable | Default |
+| --- | --- |
+| `ENGAGE_PORT` | `4317` |
+| `ENGAGE_CLAUDE_BIN` | auto-detected |
+| `ENGAGE_DATA_DIR` | `./data` (SQLite, prompts) |
+| `ENGAGE_WORKSPACES_DIR` | `./workspaces` |
+
+## Roadmap
+
+- **Phase 2:** top-down 2D office map with clickable crew members walking between rooms
+- **Phase 3:** Publisher (Vercel, Docker/VPS, Expo EAS), Showcase (screenshots, demo GIF, case study)
