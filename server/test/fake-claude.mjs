@@ -59,7 +59,7 @@ if (agent === 'Product Manager' && prompt.startsWith('Diagnose')) {
       summary: 'Small app',
       stack: 'Vanilla JS',
       grades: { tests: 'F', security: 'C', docs: 'D', ux: 'C', deploy: 'F' },
-      crew: { qa: { enabled: true, focus: '- add tests' }, security: { enabled: true, focus: '- check secrets' }, designer: { enabled: true, focus: '- tokens' } },
+      crew: { qa: { enabled: true, focus: '- add tests' }, security: { enabled: true, focus: '- check secrets' }, designer: { enabled: true, focus: '- tokens' }, translator: { enabled: true, focus: '- language option in the header' } },
       repo: { name: 'fake-app', description: 'A fake app', visibility: 'private' },
     }),
     '```',
@@ -75,7 +75,7 @@ if (agent === 'Product Manager' && prompt.startsWith('Diagnose')) {
     git('add', f);
   }
   git('commit', '--no-edit');
-} else if (['QA Engineer', 'Security Officer', 'Designer', 'Releaser'].includes(agent)) {
+} else if (['QA Engineer', 'Security Officer', 'Designer', 'Translator', 'Releaser'].includes(agent)) {
   const slug = agent.split(' ')[0].toLowerCase();
   writeFileSync(join(process.cwd(), `${slug}.txt`), `${slug} was here\n`);
   // Everyone touches the shared file to force a merge conflict in tests.
@@ -83,7 +83,7 @@ if (agent === 'Product Manager' && prompt.startsWith('Diagnose')) {
   git('add', '-A');
   git('commit', '--allow-empty', '-m', `chore: ${slug} work`);
   if (agent === 'Releaser') {
-    writeFileSync(join(dirname(reportPath), 'release.json'), JSON.stringify({ name: 'fake-app', description: 'Polished fake app', version: '1.0.0' }));
+    writeFileSync(join(dirname(reportPath), 'release.json'), JSON.stringify({ name: 'fake-app', description: 'Polished fake app', version: '1.0.0', topics: ['javascript', 'demo'] }));
   }
 }
 

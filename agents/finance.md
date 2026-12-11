@@ -5,7 +5,7 @@ room: Treasury
 model: haiku
 effort: medium
 essential: true
-order: 6
+order: 7
 allowedTools:
 disallowedTools: Edit, Write, NotebookEdit, Bash, WebSearch, WebFetch
 ---

@@ -1,6 +1,7 @@
-import type { Approval, ChatMessage, ModelTier, Project, Run } from '../../server/src/types.ts';
+import type { Approval, ChatMessage, ModelTier, Project, RepoSettings, Run } from '../../server/src/types.ts';
 
-export type { Approval, ChatMessage, ModelTier, Project, Run };
+export type { Approval, ChatMessage, ModelTier, Project, RepoSettings, Run };
+export { LANGUAGES } from '../../server/src/types.ts';
 
 export interface AgentInfo {
   id: string;
@@ -97,6 +98,12 @@ export const api = {
   retry: (id: string) => call('POST', `/api/projects/${id}/retry`),
   decide: (id: string, decision: 'approve' | 'reject', note?: string) =>
     call<Approval>('POST', `/api/approvals/${id}`, { decision, note }),
+  setOptions: (
+    id: string,
+    body: { repo?: Partial<RepoSettings>; languages?: string[]; crew?: Record<string, { enabled?: boolean; focus?: string }> },
+  ) => call<Project>('PATCH', `/api/projects/${id}/options`, body),
+  editGithub: (id: string, body: { visibility?: 'public' | 'private'; description?: string; topics?: string[] }) =>
+    call<Project>('PATCH', `/api/projects/${id}/github`, body),
   stopRun: (id: string) => call('POST', `/api/runs/${id}/stop`),
   setModel: (agentId: string, model: ModelTier | null) => call('POST', `/api/agents/${agentId}/model`, { model }),
   setBudgets: (b: Partial<Budgets>) => call<Budgets>('PUT', '/api/finance/budgets', b),
@@ -124,6 +131,7 @@ export const STAGE_LABEL: Record<string, string> = {
   plan_review: 'Aprovar plano',
   polish: 'Polimento',
   integrate: 'Integração',
+  translate: 'Tradução',
   revalidate: 'Revalidação',
   release: 'Release',
   push_review: 'Aprovar envio',
@@ -146,6 +154,15 @@ export const AREA_LABEL: Record<string, string> = {
   docs: 'Docs',
   ux: 'UX',
   deploy: 'Deploy',
+};
+
+/** Each language in its own name, as the Translator shows it in the app. */
+export const LANGUAGE_LABEL: Record<string, string> = {
+  'pt-BR': 'Português (Brasil)',
+  en: 'English',
+  ru: 'Русский',
+  fr: 'Français',
+  es: 'Español',
 };
 
 export const RANK: Record<ModelTier, string> = { opus: 'Comando', sonnet: 'Ciências', haiku: 'Operações' };

@@ -39,6 +39,7 @@ You are the **Designer**. Each crew member owns one area, and they work at the s
 | Tests, CI, test scripts, bugs found by tests | QA Engineer |
 | Secrets, dependencies, auth, validation, headers, SECURITY.md, .env.example | Security Officer |
 | Look and feel: tokens, typography, color, spacing, UI states, a11y of markup/CSS | Designer |
+| Internationalization: locale files, language option, translations | Translator |
 | README, LICENSE, CHANGELOG, lint/format config, renames, dead code, version and tag | Releaser |
 | Diagnosis, plan, merging the crew's branches | Product Manager |
 

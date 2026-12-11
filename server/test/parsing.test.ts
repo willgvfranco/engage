@@ -66,12 +66,13 @@ describe('agent definitions', () => {
 
   it('ships the whole crew, all on medium effort, nobody allowed to push', () => {
     const agents = loadAgents(join(import.meta.dirname, '..', '..', 'agents'));
-    expect([...agents.keys()]).toEqual(['pm', 'qa', 'security', 'designer', 'releaser', 'finance']);
+    expect([...agents.keys()]).toEqual(['pm', 'qa', 'security', 'designer', 'translator', 'releaser', 'finance']);
     for (const a of agents.values()) {
       expect(a.effort).toBe('medium');
       expect(a.allowedTools.some((t) => /git push|gh:/.test(t))).toBe(false);
     }
     expect(agents.get('designer')!.essential).toBe(false);
+    expect(agents.get('translator')!.essential).toBe(false);
     expect(agents.get('finance')!.model).toBe('haiku');
   });
 });

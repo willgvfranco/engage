@@ -21,6 +21,7 @@ export type Stage =
   | 'plan_review'
   | 'polish'
   | 'integrate'
+  | 'translate'
   | 'revalidate'
   | 'release'
   | 'push_review'
@@ -34,6 +35,7 @@ export const PIPELINE: Stage[] = [
   'plan_review',
   'polish',
   'integrate',
+  'translate',
   'revalidate',
   'release',
   'push_review',
@@ -81,8 +83,21 @@ export interface Plan {
   stack: string;
   grades: Record<string, string>;
   crew: Record<string, { enabled: boolean; focus: string }>;
-  repo: { name: string; description: string; visibility: 'private' | 'public' };
+  repo: RepoSettings;
+  /** Locales the Translator adds to the app, e.g. ["pt-BR", "en"]. */
+  languages: string[];
 }
+
+export interface RepoSettings {
+  name: string;
+  description: string;
+  visibility: 'private' | 'public';
+  topics?: string[];
+  /** Set when the owner picked the target: the Releaser's suggestion no longer overrides it. */
+  ownerSet?: boolean;
+}
+
+export const LANGUAGES = ['pt-BR', 'en', 'ru', 'fr', 'es'] as const;
 
 export interface Run {
   id: string;

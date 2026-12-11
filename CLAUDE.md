@@ -2,13 +2,14 @@
 
 Local "software house" of AI agents that polishes raw, vibe-coded apps into portfolio-ready
 GitHub repositories. A PM agent diagnoses, the owner approves, QA / Security / Designer work in
-parallel on git worktrees, the PM merges, QA revalidates, the Releaser documents and tags, and
+parallel on git worktrees, the PM merges, the Translator makes the app multilingual, QA revalidates, the Releaser documents and tags, and
 Engage pushes after a second approval. Finance watches spend and throttles the crew.
 The UI is a 2D top-down village (canvas) where each crew member walks to their room and works.
 
 ## Run
 
 - `npm run dev`: API on 127.0.0.1:4317 (node --watch) + web on http://localhost:5180
+- `scripts/engage.cmd` (desktop shortcut `Engage`): build + `npm start` in one console; closing it stops Engage.
 - `npm run demo`: same, with a fake Claude CLI (`server/test/fake-claude.mjs`) and data in `demo/`
 - Requires Node 26 (native TypeScript, `node:sqlite`), git, the Claude CLI logged in, and gh for pushing.
 

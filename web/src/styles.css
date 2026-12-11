@@ -152,7 +152,7 @@ a { color: var(--info); }
 .stage-pill:not(.stage-failed):not(.stage-done) { background: var(--surface); color: var(--warn); }
 .stage-pill.stage-plan_review, .stage-pill.stage-push_review { color: var(--info); }
 
-.stepper { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(9, 1fr); gap: 4px; }
+.stepper { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px; }
 .step { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--muted); }
 .step-dot { height: 4px; border-radius: 2px; background: var(--border); }
 .step-done .step-dot { background: var(--ok); }
@@ -343,3 +343,19 @@ textarea, input:not([type]), input[type='number'] { width: 100%; background: var
   .village-feed { display: none; }
   .agent-panel { top: auto; bottom: 10px; max-height: 60%; }
 }
+
+/* crew options (click a crew member in the village) */
+.crew-options { display: grid; gap: 12px; border-top: 1px solid var(--border); padding-top: 12px; }
+.crew-options-block { display: grid; gap: 8px; border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin: 0; min-width: 0; }
+.crew-options-block legend { color: var(--muted); padding: 0 4px; }
+.crew-options-error { color: #ffb3b5; margin: 0; }
+.check { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; min-height: 28px; }
+.check input { width: 16px; height: 16px; accent-color: var(--accent); }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; overflow: hidden; flex: none; }
+.seg button { background: var(--surface-2); border: 0; padding: 4px 9px; font-size: 12px; cursor: pointer; color: var(--muted); min-height: 28px; }
+.seg button + button { border-left: 1px solid var(--border); }
+.seg button.on { background: color-mix(in srgb, var(--accent) 22%, var(--surface-2)); color: var(--text); font-weight: 600; }
+.seg button:disabled { cursor: not-allowed; opacity: 0.6; }
+.vis-row { display: flex; align-items: center; gap: 8px; justify-content: space-between; padding: 4px; border-radius: 8px; }
+.vis-row.selected { background: var(--surface-2); }
+.vis-name { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; font-size: 13px; overflow: hidden; }

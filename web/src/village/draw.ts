@@ -15,6 +15,7 @@ export const MONITORS: Record<string, { x: number; y: number; w: number; h: numb
   finance: { x: 675, y: 92, w: 10, h: 7 },
   designer: { x: 81, y: 300, w: 14, h: 13 },
   releaser: { x: 467, y: 298, w: 10, h: 7 },
+  translator: { x: 765, y: 92, w: 10, h: 7 },
 };
 
 /** Live panels drawn every frame. */
@@ -240,7 +241,7 @@ function outdoorPlants(ctx: Ctx) {
     tree(ctx, WORLD_W - 13, y, 0.8);
   }
   for (let x = 20; x < WORLD_W; x += 38) tree(ctx, x, MAP_H * T - 2, 0.85);
-  for (const x of [60, 120, 200, 420, 480, 580, 660, 720]) bush(ctx, x, 26 * T + 5);
+  for (const x of [60, 120, 200, 420, 480, 580, 660, 720, 800, 860]) bush(ctx, x, 26 * T + 5);
 }
 
 // ---------------------------------------------------------------- floors
@@ -327,6 +328,7 @@ function floors(ctx: Ctx) {
     else if (room.id === 'vault') plateFloor(ctx, room);
     else if (room.id === 'treasury') woodFloor(ctx, room, '#8a5a36', 21);
     else if (room.id === 'studio') woodFloor(ctx, room, '#d8b07c', 23);
+    else if (room.id === 'school') carpet(ctx, room, '#7b5aa6', 'rgba(255,255,255,0.16)', 17);
     else woodFloor(ctx, room, '#a7805a', 29);
     // soft shadow cast by the back wall and the side walls
     const r = interior(room);
@@ -382,15 +384,16 @@ function walls(ctx: Ctx) {
   wallTop(ctx, x0, y0, x1 - x0 + 1, 1);
   wallTop(ctx, x0, y0, 1, y1 - y0 + 1);
   wallTop(ctx, x1, y0, 1, y1 - y0 + 1);
-  for (const x of [13, 26, 36]) {
-    wallTop(ctx, x, 3, 1, 9);
-    wallTop(ctx, x, 15, 1, 11);
-  }
+  // inner walls between rooms of the top row (front wall at y 11) and the bottom row (y 15)
+  const dividers = (doorY: number) => ROOMS.filter((r) => r.doorY === doorY && r.x1 + 1 < x1).map((r) => r.x1 + 1);
+  for (const x of dividers(11)) wallTop(ctx, x, 3, 1, 9);
+  for (const x of dividers(15)) wallTop(ctx, x, 15, 1, 11);
   for (const y of [11, 15]) {
     let run = -1;
-    for (let x = 3; x <= 45; x++) {
+    const inner = dividers(y);
+    for (let x = 3; x <= x1; x++) {
       const door = ROOMS.some((r) => r.doorY === y && (x === r.doorX || x === r.doorX + 1));
-      const solid = x <= 44 && !door && ![13, 26, 36].includes(x);
+      const solid = x <= x1 - 1 && !door && !inner.includes(x);
       if (solid && run < 0) run = x;
       if (!solid && run >= 0) {
         wallTop(ctx, run, y, x - run, 1);
@@ -407,7 +410,7 @@ function walls(ctx: Ctx) {
     wallFace(ctx, left, 12 * T, dl - left, 9, '#d9cdb7');
     wallFace(ctx, dr, 12 * T, right - dr, 9, '#d9cdb7');
   }
-  for (const x of [13, 26, 36]) wallFace(ctx, x * T, 12 * T, T, 9, '#d9cdb7');
+  for (const x of dividers(11)) wallFace(ctx, x * T, 12 * T, T, 9, '#d9cdb7');
   // door frames and thresholds
   for (const room of ROOMS) {
     const x = room.doorX * T;
@@ -429,7 +432,7 @@ function walls(ctx: Ctx) {
   ellipse(ctx, 20 * T + 2.5, y1 * T + 12, 0.8, 0.8, '#f2d27a', false);
   box(ctx, 18.6 * T, fy + 6, 2.8 * T, 4, '#b85a5a', 1);
   // windows on the facade
-  for (const wx of [6, 10, 23, 31, 39, 42]) window_(ctx, wx * T, fy - 0.5, 14, 6.5, '#f7f0dc');
+  for (const wx of [6, 10, 23, 31, 39, 42, 47, 51]) window_(ctx, wx * T, fy - 0.5, 14, 6.5, '#f7f0dc');
 }
 
 function window_(ctx: Ctx, x: number, y: number, w: number, h: number, frame = '#f3ead6') {
@@ -695,6 +698,50 @@ function treasury(ctx: Ctx) {
   plant(ctx, 708, 172);
 }
 
+function flag(ctx: Ctx, x: number, y: number, stripes: string[], vertical: boolean) {
+  box(ctx, x - 0.8, y - 0.8, 13.6, 9.6, '#5a3b22', 0.8);
+  stripes.forEach((c, i) =>
+    vertical ? fill(ctx, x + (i * 12) / stripes.length, y, 12 / stripes.length, 8, c) : fill(ctx, x, y + (i * 8) / stripes.length, 12, 8 / stripes.length, c),
+  );
+}
+
+function school(ctx: Ctx) {
+  window_(ctx, 748, 51, 20, 8);
+  // world map on the back wall
+  box(ctx, 784, 48, 52, 14, '#cfe7f5', 1);
+  for (const [cx, cy, rx, ry] of [
+    [794, 53, 5, 3],
+    [797, 58.5, 2.5, 2.5],
+    [812, 52.5, 6, 2.5],
+    [815, 57.5, 3, 3],
+    [826, 54, 6, 3.2],
+    [830, 59.5, 2.5, 1.5],
+  ]) ellipse(ctx, cx, cy, rx, ry, '#7fbf6a', false);
+  // little flags of the five languages
+  flag(ctx, 842, 49, ['#2e9e4f', '#f2d23a', '#2e9e4f'], false);
+  flag(ctx, 858, 49, ['#2b4ea2', '#f4f4f4', '#d23b3b'], true);
+  flag(ctx, 842, 62, ['#f4f4f4', '#2b4ea2', '#d23b3b'], false);
+  flag(ctx, 858, 62, ['#c9302c', '#f2c33a', '#f2c33a', '#c9302c'], false);
+  ellipse(ctx, 848, 53, 2.2, 1.6, '#f2d23a', false);
+  desk(ctx, 756, 99, 28, '#a8744a');
+  monitor(ctx, MONITORS.translator);
+  chair(ctx, 770, 130, '#6a4c8c');
+  // globe on a side table
+  shadow(ctx, 806, 140, 22, 4);
+  box(ctx, 808, 124, 18, 14, '#8a5a36', 1.5);
+  box(ctx, 815.5, 116, 3, 9, '#5a3b22', 0.5);
+  ellipse(ctx, 817, 110, 7, 7, '#4a8ae6');
+  ellipse(ctx, 815, 108, 3, 2, '#7fbf6a', false);
+  ellipse(ctx, 820, 113, 2, 1.6, '#7fbf6a', false);
+  // dictionaries
+  bookshelf(ctx, 842, 76, 30, 32, 9);
+  // chalkboard with greetings
+  box(ctx, 840, 122, 32, 20, '#2f4a3a', 1.5);
+  for (let i = 0; i < 4; i++) fill(ctx, 844, 126 + i * 4, 10 + ((i * 7) % 14), 1.2, 'rgba(245,245,235,0.8)');
+  plant(ctx, 750, 172);
+  plant(ctx, 870, 172);
+}
+
 function studio(ctx: Ctx) {
   // swatches on the wall
   const sw = ['#e05a5a', '#f09a4a', '#f0c84a', '#4cc487', '#4a8ae6', '#9a5ae0', '#2b2433', '#fbf6ea'];
@@ -859,6 +906,18 @@ function reception(ctx: Ctx) {
   plant(ctx, 600, 398);
   plant(ctx, 712, 398);
   plant(ctx, 712, 300);
+  // waiting lounge on the wider east side
+  window_(ctx, 760, 258, 22, 8);
+  window_(ctx, 820, 258, 22, 8);
+  box(ctx, 790, 257, 22, 14, '#d9c49a', 1);
+  for (let i = 0; i < 3; i++) box(ctx, 793 + i * 6.5, 260, 5, 6, ['#f0c84a', '#9ad0f0', '#f09a9a'][i], 0.6);
+  sofa(ctx, 770, 360, 56, 'up');
+  shadow(ctx, 780, 344, 36, 4);
+  box(ctx, 780, 330, 36, 14, '#9a6a44', 2);
+  ellipse(ctx, 798, 336, 4, 3, '#f0c84a');
+  plant(ctx, 740, 398);
+  plant(ctx, 868, 398);
+  plant(ctx, 868, 300);
 }
 
 /** Paints everything that never changes into an offscreen canvas at SCALE× resolution. */
@@ -883,12 +942,13 @@ export function paintBackground(): HTMLCanvasElement {
   bridge(ctx);
   vault(ctx);
   treasury(ctx);
+  school(ctx);
   studio(ctx);
   lounge(ctx);
   post(ctx);
   reception(ctx);
   // corridor plants and water cooler stand in front of the corridor wall face
-  for (const x of [11, 23, 34, 43]) plant(ctx, x * T + 8, 12 * T + 15);
+  for (const x of [11, 23, 34, 43, 53]) plant(ctx, x * T + 8, 12 * T + 15);
   shadow(ctx, 26 * T + 1, 12 * T + 15, 12, 3);
   box(ctx, 26 * T + 2, 12 * T + 3, 10, 12, '#eef2f6', 1.5);
   box(ctx, 26 * T + 3, 12 * T - 5, 8, 9, 'rgba(140,205,240,0.95)', 3);

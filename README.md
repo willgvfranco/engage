@@ -1,12 +1,12 @@
 # Engage
 
-Local AI crew that takes a raw, vibe-coded app and ships it portfolio-ready: tests, security, design polish, docs and a GitHub release. Every crew member is a headless Claude Code session running on your own plan, and a deterministic Finance officer keeps spending in check.
+Local AI crew that takes a raw, vibe-coded app and ships it portfolio-ready: tests, security, design polish, translations, docs and a GitHub release. Every crew member is a headless Claude Code session running on your own plan, and a deterministic Finance officer keeps spending in check.
 
 ```
 You ──► Product Manager ── diagnosis, A–F grades, plan ──► ✋ you approve
             ├── QA Engineer ─────┐
             ├── Security Officer ├──► PM merges branches ──► QA revalidates ──► Releaser ──► ✋ you approve ──► GitHub
-            └── Designer ────────┘
+            └── Designer ────────┘        (Translator adds pt-BR/en/ru/fr/es after the merge)
                     (Finance Officer watches every run)
 ```
 
@@ -18,10 +18,13 @@ You ──► Product Manager ── diagnosis, A–F grades, plan ──► ✋
 | QA Engineer | 🔵 sonnet | Unit/integration tests, Playwright E2E, responsive checks at 375/768/1440, CI workflow, bug fixes |
 | Security Officer | 🔵 sonnet | OWASP Top 10 / ASVS L1, secrets in code and git history, dependency audit, RLS, headers, `SECURITY.md` |
 | Designer | 🔵 sonnet | Design tokens, type scale, WCAG AA contrast, consistent components, missing UI states, usability |
+| Translator | 🔵 sonnet | i18n with the stack's standard library, a language option in the app's settings (pt-BR, English, Русский, Français, Español), real translations |
 | Releaser | 🔵 sonnet | Cleanup and English naming, lint/format, README, LICENSE, CHANGELOG, semver tag |
 | Finance Officer | 🟡 haiku | Writes spending briefings. Enforcement itself is plain code (see below) |
 
 Uniform color is the model rank: 🔴 opus (command), 🔵 sonnet (science), 🟡 haiku (operations). All agents run with `--effort medium`. You can promote or demote anyone from the UI; it applies to the next run.
+
+Click any crew member in the village for per-project options: switch QA/Security/Designer/Translator on or off and edit their focus, pick the Translator's languages, and on the Releaser (the publisher, at the Post Office) choose each repository's name, description, topics and visibility. Projects already on GitHub change visibility through `gh` after a confirmation.
 
 Agents are plain Markdown files in [`agents/`](agents/): frontmatter for model, effort and tool permissions, then the prompt. Edit them freely.
 
@@ -63,9 +66,13 @@ npm run dev        # API on 127.0.0.1:4317, UI on http://localhost:5180
 
 Click **+ Projeto**, paste a local folder or a git URL, and talk to the PM.
 
+### Desktop launcher
+
+`scripts/engage.cmd` builds the UI, starts Engage in its console window and opens the browser. Closing the window stops Engage. Point a desktop shortcut at it (icon: `scripts/engage.ico`).
+
 ### Demo mode
 
-`npm run demo` runs the whole pipeline against the fake `claude` used by the tests. No model is called, nothing is spent, and data goes to `./demo`.
+`npm run demo` runs the whole pipeline against the fake `claude` used by the tests. No model is called, nothing is spent, nothing goes to GitHub, and data goes to `./demo`.
 
 ## Scripts
 

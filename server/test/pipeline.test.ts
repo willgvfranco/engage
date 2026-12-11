@@ -57,6 +57,7 @@ beforeEach(async () => {
 afterEach(() => {
   delete process.env.FAKE_CLAUDE_CONFLICT;
   delete process.env.FAKE_CLAUDE_FAIL;
+  orch.close();
   store.db.close();
   rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
 });
@@ -78,19 +79,20 @@ describe('pipeline', () => {
     await until(stageIs(project.id, 'push_review'), 'push review');
 
     const wt = join(p1.workdir, 'wt-integration');
-    for (const f of ['qa.txt', 'security.txt', 'designer.txt', 'releaser.txt']) {
+    for (const f of ['qa.txt', 'security.txt', 'designer.txt', 'translator.txt', 'releaser.txt']) {
       expect(existsSync(join(wt, f)), f).toBe(true);
     }
     const runs = store.listRuns({ projectId: project.id });
     expect(runs.every((r) => r.status === 'done')).toBe(true);
-    expect(runs.map((r) => r.agentId).sort()).toEqual(['designer', 'pm', 'qa', 'qa', 'releaser', 'security']);
+    expect(runs.map((r) => r.agentId).sort()).toEqual(['designer', 'pm', 'qa', 'qa', 'releaser', 'security', 'translator']);
     expect(runs.every((r) => r.costUsd > 0 && r.toolCalls === 1)).toBe(true);
 
     const reports = orch.projectDetail(project.id)!.reports.map((r) => r.name).sort();
-    expect(reports).toEqual(['designer.md', 'qa-revalidate.md', 'qa.md', 'release.json', 'releaser.md', 'security.md']);
+    expect(reports).toEqual(['designer.md', 'qa-revalidate.md', 'qa.md', 'release.json', 'releaser.md', 'security.md', 'translator.md']);
 
     const push = store.pendingApproval('push', project.id)!;
-    expect(push.details).toMatchObject({ mode: 'new', repo: 'fake-app', visibility: 'private', version: '1.0.0' });
+    expect(push.details).toMatchObject({ mode: 'new', repo: 'fake-app', visibility: 'private', version: '1.0.0', topics: ['javascript', 'demo'] });
+    expect(p1.plan?.languages).toEqual(['pt-BR', 'en', 'ru', 'fr', 'es']);
   }, 90_000);
 
   it('lets the PM resolve merge conflicts between crew branches', async () => {
@@ -131,6 +133,27 @@ describe('pipeline', () => {
     const push = store.pendingApproval('push', project.id)!;
     expect(push.details.repo).toBe('renamed-app');
     expect(store.listMessages(project.id).some((m) => m.role === 'pm' && m.text.includes('nova rodada'))).toBe(true);
+  }, 90_000);
+
+  it('crew options: translator off, fewer languages, repo made public', async () => {
+    const project = orch.createProject({ source: makeSource() });
+    await until(stageIs(project.id, 'plan_review'), 'plan review');
+    orch.setProjectOptions(project.id, { languages: ['en', 'es', 'xx'], crew: { translator: { enabled: false } } });
+    orch.setProjectOptions(project.id, { repo: { visibility: 'public', name: 'My Cool App', topics: ['React', 'pwa'] } });
+    const p = store.getProject(project.id)!;
+    expect(p.plan?.languages).toEqual(['en', 'es']);
+    expect(p.plan?.repo).toMatchObject({ name: 'My-Cool-App', visibility: 'public', topics: ['react', 'pwa'] });
+    expect(p.visibility).toBe('public');
+    // The pending plan approval is replaced with the new options.
+    const plan = store.pendingApproval('plan', project.id)!;
+    expect(plan.details.languages).toEqual(['en', 'es']);
+    expect(plan.details.repo).toMatchObject({ name: 'My-Cool-App', visibility: 'public' });
+    expect(() => orch.setProjectOptions(project.id, { languages: [] })).toThrow();
+
+    orch.decide(plan.id, 'approve');
+    await until(stageIs(project.id, 'push_review'), 'push review');
+    expect(store.listRuns({ projectId: project.id }).some((r) => r.agentId === 'translator')).toBe(false);
+    expect(store.pendingApproval('push', project.id)!.details).toMatchObject({ repo: 'My-Cool-App', visibility: 'public', topics: ['react', 'pwa'] });
   }, 90_000);
 
   it('halts the crew and asks for budget when the limit is reached', async () => {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AREA_LABEL, ago, api, usd, type Approval, type Project } from '../api.ts';
+import { AREA_LABEL, LANGUAGE_LABEL, ago, api, usd, type Approval, type Project } from '../api.ts';
 
 interface Props {
   approvals: Approval[];
@@ -93,11 +93,15 @@ function ApprovalCard({ approval: a, projectName, onChanged }: { approval: Appro
               {c.enabled && <pre>{c.focus}</pre>}
             </div>
           ))}
+          {Array.isArray(d.languages) && d.crew?.translator?.enabled && (
+            <p className="muted">Idiomas: {(d.languages as string[]).map((l) => LANGUAGE_LABEL[l] ?? l).join(', ')}</p>
+          )}
           {d.repo && (
             <p className="muted">
-              Repositório: {d.repo.name} ({d.repo.visibility}) · {d.repo.description}
+              Repositório: {d.repo.name} ({d.repo.visibility === 'public' ? 'público' : 'privado'}) · {d.repo.description}
             </p>
           )}
+          <p className="muted small">Dica: clique nos tripulantes na vila para ligar/desligar cada um, escolher idiomas ou mudar o repositório.</p>
         </div>
       )}
 
@@ -110,6 +114,12 @@ function ApprovalCard({ approval: a, projectName, onChanged }: { approval: Appro
               <>
                 <dt>Visibilidade</dt>
                 <dd>{d.visibility === 'public' ? 'Público' : 'Privado'}</dd>
+              </>
+            )}
+            {Array.isArray(d.topics) && d.topics.length > 0 && (
+              <>
+                <dt>Tópicos</dt>
+                <dd>{(d.topics as string[]).join(', ')}</dd>
               </>
             )}
             {d.version && (

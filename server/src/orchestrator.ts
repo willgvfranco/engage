@@ -22,11 +22,37 @@ import {
 } from './finance.ts';
 import { addWorktree, commitLeftovers, git, githubSlug, hasCommitsAhead, importSource, merge, mergeInProgress, tryGit } from './git.ts';
 import { extractFencedJson } from './streamParser.ts';
-import type { AgentDef, Approval, ModelTier, Plan, Project, Run, Stage, Usage } from './types.ts';
+import { LANGUAGES, type AgentDef, type Approval, type ModelTier, type Plan, type Project, type RepoSettings, type Run, type Stage, type Usage } from './types.ts';
 
 const exec = promisify(execFile);
 const HOUR = 3_600_000;
 const POLISH_CREW = ['qa', 'security', 'designer'];
+/** Crew members the plan can switch on or off per project. */
+const OPTIONAL_CREW = [...POLISH_CREW, 'translator'];
+const BUSY_STAGES: Stage[] = ['intake', 'diagnose', 'polish', 'integrate', 'translate', 'revalidate', 'release', 'pushing'];
+
+export interface ProjectOptions {
+  repo?: Partial<RepoSettings>;
+  languages?: string[];
+  crew?: Record<string, { enabled?: boolean; focus?: string }>;
+}
+
+function cleanLanguages(value: unknown): string[] | null {
+  if (!Array.isArray(value)) return null;
+  const set = new Set(value.filter((l): l is string => typeof l === 'string'));
+  const list = LANGUAGES.filter((l) => set.has(l));
+  return list.length ? list : null;
+}
+
+function cleanTopics(value: unknown): string[] | undefined {
+  const raw = Array.isArray(value) ? value : typeof value === 'string' ? value.split(',') : null;
+  if (!raw) return undefined;
+  return [...new Set(raw.map((t) => String(t).trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '')).filter(Boolean))].slice(0, 20);
+}
+
+function repoSlug(name: string): string {
+  return name.trim().replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '');
+}
 const LEVEL_ORDER: Level[] = ['ok', 'warn', 'downgrade', 'essential', 'halt'];
 
 export interface Paths {
@@ -99,6 +125,7 @@ export class Orchestrator {
   private claudeBin: string | null = null;
   private queue: Pending[] = [];
   private live = new Map<string, Live>();
+  private ticker: NodeJS.Timeout | null = null;
 
   constructor(store: Store, agents: Map<string, AgentDef>, paths: Paths) {
     this.store = store;
@@ -110,14 +137,15 @@ export class Orchestrator {
     this.claudeBin = await locateClaude();
     await this.refreshDoctor();
     // Budgets drift as the 5h window slides; re-check the queue regularly.
-    setInterval(() => this.pump(), 30_000).unref();
+    this.ticker = setInterval(() => this.pump(), 30_000);
+    this.ticker.unref();
     this.resumeInterrupted();
   }
 
   /** A restart (for example node --watch) kills running agents. Pick their pipelines back up. */
   private resumeInterrupted() {
     for (const p of this.store.listProjects()) {
-      if (p.stage === 'integrate' || p.stage === 'revalidate' || p.stage === 'release') {
+      if (p.stage === 'integrate' || p.stage === 'translate' || p.stage === 'revalidate' || p.stage === 'release') {
         this.say(p.id, 'system', `Servidor reiniciado durante "${p.stage}". Retomando de onde parou.`);
         void this.runFrom(p.id, p.stage);
       } else if (p.stage === 'intake' || p.stage === 'diagnose' || p.stage === 'polish' || p.stage === 'pushing') {
@@ -126,6 +154,11 @@ export class Orchestrator {
         this.say(p.id, 'system', `Servidor reiniciado durante "${p.stage}". Use "Tentar de novo" para continuar.`);
       }
     }
+  }
+
+  /** Stops background timers (tests close the database right after). */
+  close() {
+    if (this.ticker) clearInterval(this.ticker);
   }
 
   async refreshDoctor(): Promise<Doctor> {
@@ -536,6 +569,10 @@ export class Orchestrator {
       }
       if (stage === 'integrate') {
         await this.integrate(id, polished);
+        stage = 'translate';
+      }
+      if (stage === 'translate') {
+        await this.translate(id, opts);
         stage = 'revalidate';
       }
       if (stage === 'revalidate') {
@@ -569,7 +606,13 @@ export class Orchestrator {
     const ws = this.ws(project);
     const { baseBranch, originUrl } = await importSource(project.source, ws.repo);
     await mkdir(ws.reports, { recursive: true });
-    this.store.updateProject(id, { baseBranch, githubRepo: githubSlug(originUrl) });
+    const slug = githubSlug(originUrl);
+    this.store.updateProject(id, { baseBranch, githubRepo: slug });
+    if (slug) {
+      // Show the repository's real visibility in the Publisher panel.
+      const vis = await this.gh(ws.root, ['repo', 'view', slug, '--json', 'visibility', '-q', '.visibility']).catch(() => '');
+      if (/^(public|private)$/i.test(vis)) this.store.updateProject(id, { visibility: vis.toLowerCase() as 'public' | 'private' });
+    }
     this.say(id, 'system', `Projeto importado para o espaço de trabalho (branch ${baseBranch}). O original não foi alterado.`);
   }
 
@@ -605,7 +648,7 @@ export class Orchestrator {
   private normalizePlan(raw: Plan | null, project: Project): Plan | null {
     if (!raw || typeof raw !== 'object') return null;
     const crew: Plan['crew'] = {};
-    for (const a of POLISH_CREW) {
+    for (const a of OPTIONAL_CREW) {
       const c = raw.crew?.[a];
       crew[a] = { enabled: c?.enabled !== false, focus: typeof c?.focus === 'string' ? c.focus : '' };
     }
@@ -619,7 +662,9 @@ export class Orchestrator {
         name: raw.repo?.name || fallbackName,
         description: raw.repo?.description ?? '',
         visibility: project.visibility === 'public' || raw.repo?.visibility === 'public' ? project.visibility : 'private',
+        topics: cleanTopics(raw.repo?.topics),
       },
+      languages: cleanLanguages(raw.languages) ?? [...LANGUAGES],
     };
   }
 
@@ -630,7 +675,7 @@ export class Orchestrator {
       projectId: id,
       kind: 'plan',
       title: `Plano do PM para ${project.name}`,
-      details: { summary: plan.summary, stack: plan.stack, grades: plan.grades, crew: plan.crew, repo: plan.repo },
+      details: { summary: plan.summary, stack: plan.stack, grades: plan.grades, crew: plan.crew, repo: plan.repo, languages: plan.languages },
     });
     this.changed('approval', id);
   }
@@ -716,6 +761,40 @@ export class Orchestrator {
     }
   }
 
+  private async translate(id: string, opts: PipelineOptions) {
+    const before = this.store.getProject(id);
+    const crew = before?.plan?.crew.translator;
+    // Older plans predate the Translator: treat a missing entry as off.
+    if (!before?.plan || !crew?.enabled) return;
+    if (opts.agents && !opts.agents.includes('translator')) return;
+    const project = this.setStage(id, 'translate', { error: null, failedStage: null });
+    const ws = this.ws(project);
+    const wt = ws.wt('integration');
+    const languages = project.plan!.languages?.length ? project.plan!.languages : [...LANGUAGES];
+    const run = await this.startRun({
+      projectId: id,
+      agentId: 'translator',
+      task: `Tradução (${languages.join(', ')})`,
+      cwd: wt,
+      branch: 'engage/integration',
+      reportPath: join(ws.reports, 'translator.md'),
+      prompt: [
+        'Make this app multilingual, as described in your instructions.',
+        `Languages to support: ${languages.join(', ')}.`,
+        (opts.focus?.translator ?? crew.focus) ? `The PM asked you to focus on:\n${opts.focus?.translator ?? crew.focus}` : '',
+        opts.ownerNote ? `Note from the owner: ${opts.ownerNote}` : '',
+        'Commit your work on the current branch as you go. Write your report before you finish.',
+      ].join('\n\n'),
+    });
+    if (run.status !== 'done') {
+      // Translation is optional: keep the release going without it.
+      await tryGit(wt, ['merge', '--abort']);
+      this.say(id, 'system', `O Translator não concluiu (${run.error ?? run.status}). O app segue sem tradução; peça uma nova rodada ao PM se quiser.`);
+      return;
+    }
+    await commitLeftovers(wt, 'feat(i18n): commit remaining translation changes');
+  }
+
   private async revalidate(id: string, opts: PipelineOptions) {
     const project = this.setStage(id, 'revalidate', { error: null, failedStage: null });
     const ws = this.ws(project);
@@ -728,7 +807,7 @@ export class Orchestrator {
       branch: 'engage/integration',
       reportPath: join(ws.reports, 'qa-revalidate.md'),
       prompt: [
-        'Revalidate after the merge, as described in your instructions. The security and design changes are now merged into this branch.',
+        'Revalidate after the merge, as described in your instructions. The security, design and translation changes are now merged into this branch.',
         opts.ownerNote ? `Note from the owner: ${opts.ownerNote}` : '',
       ].join('\n\n'),
     });
@@ -761,7 +840,7 @@ export class Orchestrator {
     await commitLeftovers(wt, 'chore(release): commit remaining release changes');
 
     const releaseFile = join(ws.reports, 'release.json');
-    if (existsSync(releaseFile) && project.plan) {
+    if (existsSync(releaseFile) && project.plan && !project.plan.repo.ownerSet) {
       try {
         const info = JSON.parse(readFileSync(releaseFile, 'utf8'));
         const plan: Plan = {
@@ -770,6 +849,7 @@ export class Orchestrator {
             ...project.plan.repo,
             name: typeof info.name === 'string' && info.name ? info.name : project.plan.repo.name,
             description: typeof info.description === 'string' && info.description ? info.description : project.plan.repo.description,
+            topics: project.plan.repo.topics?.length ? project.plan.repo.topics : cleanTopics(info.topics),
           },
         };
         this.store.updateProject(id, { plan });
@@ -802,6 +882,7 @@ export class Orchestrator {
             repo: project.plan?.repo.name,
             description: project.plan?.repo.description,
             visibility: project.plan?.repo.visibility ?? project.visibility,
+            topics: project.plan?.repo.topics ?? [],
             version,
             effect: 'Cria o repositório na sua conta com o gh e envia a branch main e as tags.',
           },
@@ -811,6 +892,7 @@ export class Orchestrator {
   }
 
   private async gh(cwd: string, args: string[]): Promise<string> {
+    if (process.env.ENGAGE_DEMO) throw new Error('Modo demo: nada é enviado ao GitHub.');
     try {
       const bin = this.doctor?.ghBin ?? 'gh';
       const { stdout } = await exec(bin, args, { cwd, windowsHide: true, timeout: 120_000 });
@@ -822,6 +904,7 @@ export class Orchestrator {
   }
 
   private async push(id: string) {
+    if (process.env.ENGAGE_DEMO) throw new Error('Modo demo: nada é enviado ao GitHub.');
     const project = this.setStage(id, 'pushing', { error: null, failedStage: null });
     const doctor = await this.refreshDoctor();
     if (!doctor.gh) throw new Error('GitHub CLI (gh) não está instalado. Instale com: winget install GitHub.cli e depois rode gh auth login.');
@@ -851,6 +934,11 @@ export class Orchestrator {
     ]);
     await git(wt, ['push', 'github', 'HEAD:refs/heads/main', '--follow-tags']);
     const info = JSON.parse(await this.gh(wt, ['repo', 'view', '--json', 'url,nameWithOwner']));
+    if (plan.repo.topics?.length) {
+      await this.gh(wt, ['repo', 'edit', info.nameWithOwner, '--add-topic', plan.repo.topics.join(',')]).catch((err) =>
+        this.say(id, 'system', `Repositório criado, mas não consegui aplicar os tópicos: ${errorText(err)}`),
+      );
+    }
     this.setStage(id, 'done', { githubRepo: info.nameWithOwner, githubUrl: info.url });
     this.say(id, 'system', `Repositório publicado: ${info.url}`);
   }
@@ -859,7 +947,7 @@ export class Orchestrator {
     const plan = project.plan;
     const grades = plan ? Object.entries(plan.grades).map(([k, v]) => `| ${k} | ${v} |`).join('\n') : '';
     return [
-      'This PR was prepared by the Engage crew (QA, Security, Designer, Releaser).',
+      'This PR was prepared by the Engage crew (QA, Security, Designer, Translator, Releaser).',
       '',
       plan?.summary ?? '',
       '',
@@ -952,21 +1040,19 @@ export class Orchestrator {
 
   private applyAction(projectId: string, action: Record<string, any>) {
     const project = this.store.getProject(projectId)!;
-    const busy = ['intake', 'diagnose', 'polish', 'integrate', 'revalidate', 'release', 'pushing'].includes(project.stage);
+    const busy = BUSY_STAGES.includes(project.stage);
 
     if (action.type === 'set_repo' && project.plan) {
-      const repo = {
-        name: typeof action.name === 'string' && action.name ? action.name : project.plan.repo.name,
-        description: typeof action.description === 'string' ? action.description : project.plan.repo.description,
-        visibility: action.visibility === 'public' ? ('public' as const) : ('private' as const),
-      };
-      this.store.updateProject(projectId, { plan: { ...project.plan, repo }, visibility: repo.visibility });
-      this.say(projectId, 'system', `Destino no GitHub atualizado: ${repo.name} (${repo.visibility}).`);
-      const pending = this.store.pendingApproval('push', projectId);
-      if (pending) {
-        this.store.decideApproval(pending.id, 'rejected', 'substituída após mudança de destino');
-        this.requestPush(projectId);
-      }
+      this.updateRepoPlan(projectId, {
+        name: typeof action.name === 'string' ? action.name : undefined,
+        description: typeof action.description === 'string' ? action.description : undefined,
+        visibility: action.visibility === 'public' ? 'public' : 'private',
+      });
+      return;
+    }
+
+    if (action.type === 'set_languages' && project.plan) {
+      this.setProjectOptions(projectId, { languages: action.languages });
       return;
     }
 
@@ -975,15 +1061,133 @@ export class Orchestrator {
         this.say(projectId, 'system', 'A tripulação ainda está trabalhando; peça de novo quando a etapa atual terminar.');
         return;
       }
-      const agents = (Array.isArray(action.agents) ? action.agents : []).filter((a: unknown) => typeof a === 'string' && POLISH_CREW.includes(a));
+      const agents = (Array.isArray(action.agents) ? action.agents : []).filter((a: unknown) => typeof a === 'string' && OPTIONAL_CREW.includes(a));
       if (!agents.length) return;
       for (const kind of ['plan', 'push'] as const) {
         const pending = this.store.pendingApproval(kind, projectId);
         if (pending) this.store.decideApproval(pending.id, 'rejected', 'substituída por nova rodada');
       }
+      if (agents.includes('translator') && project.plan && !project.plan.crew.translator?.enabled) {
+        this.setProjectOptions(projectId, { crew: { translator: { enabled: true } } });
+      }
       this.say(projectId, 'system', `Nova rodada: ${agents.join(', ')}.`);
       void this.runFrom(projectId, 'polish', { agents, focus: action.focus ?? {} });
     }
+  }
+
+  // ---------------------------------------------------------------- project options (crew panels)
+
+  /** Changes the GitHub target planned for a project that is not on GitHub yet. */
+  private updateRepoPlan(projectId: string, change: Partial<RepoSettings>) {
+    const project = this.store.getProject(projectId)!;
+    const visibility = change.visibility === 'public' ? 'public' : change.visibility === 'private' ? 'private' : undefined;
+    if (!project.plan) {
+      if (visibility) this.store.updateProject(projectId, { visibility });
+      this.changed('project', projectId);
+      return;
+    }
+    const current = project.plan.repo;
+    const repo: RepoSettings = {
+      name: change.name !== undefined && repoSlug(change.name) ? repoSlug(change.name) : current.name,
+      description: change.description !== undefined ? String(change.description).slice(0, 350) : current.description,
+      visibility: visibility ?? current.visibility,
+      topics: change.topics !== undefined ? cleanTopics(change.topics) : current.topics,
+      ownerSet: true,
+    };
+    if (JSON.stringify(repo) === JSON.stringify(current)) return;
+    this.store.updateProject(projectId, { plan: { ...project.plan, repo }, visibility: repo.visibility });
+    this.say(projectId, 'system', `Destino no GitHub atualizado: ${repo.name} (${repo.visibility === 'public' ? 'público' : 'privado'}).`);
+    const pendingPlan = this.store.pendingApproval('plan', projectId);
+    if (pendingPlan) {
+      this.store.decideApproval(pendingPlan.id, 'rejected', 'substituída após mudança de destino');
+      this.requestPlanApproval(projectId, this.store.getProject(projectId)!.plan!);
+    }
+    const pending = this.store.pendingApproval('push', projectId);
+    if (pending) {
+      this.store.decideApproval(pending.id, 'rejected', 'substituída após mudança de destino');
+      this.changed('approval', projectId);
+      this.requestPush(projectId);
+    }
+  }
+
+  /** Options set by clicking crew members in the village: repo target, languages, who works. */
+  setProjectOptions(projectId: string, opts: ProjectOptions): Project {
+    const project = this.store.getProject(projectId);
+    if (!project) throw new Error('Projeto não encontrado.');
+    if (opts.repo) {
+      if (project.githubRepo) throw new Error('Este projeto já está no GitHub; use a edição do repositório publicado.');
+      this.updateRepoPlan(projectId, opts.repo);
+    }
+    const fresh = this.store.getProject(projectId)!;
+    if ((opts.languages !== undefined || opts.crew) && !fresh.plan) throw new Error('O PM ainda não fez o plano deste projeto.');
+    if (fresh.plan && (opts.languages !== undefined || opts.crew)) {
+      const plan: Plan = { ...fresh.plan, crew: { ...fresh.plan.crew }, languages: fresh.plan.languages ?? [...LANGUAGES] };
+      if (opts.languages !== undefined) {
+        const list = cleanLanguages(opts.languages);
+        if (!list) throw new Error('Escolha pelo menos um idioma.');
+        plan.languages = list;
+      }
+      for (const [agent, c] of Object.entries(opts.crew ?? {})) {
+        if (!OPTIONAL_CREW.includes(agent) || !c) continue;
+        const prev = plan.crew[agent] ?? { enabled: false, focus: '' };
+        plan.crew[agent] = {
+          enabled: typeof c.enabled === 'boolean' ? c.enabled : prev.enabled,
+          focus: typeof c.focus === 'string' ? c.focus.slice(0, 2000) : prev.focus,
+        };
+      }
+      this.store.updateProject(projectId, { plan });
+      // Keep a pending plan approval in sync with what the owner just changed.
+      const pending = this.store.pendingApproval('plan', projectId);
+      if (pending) {
+        this.store.decideApproval(pending.id, 'rejected', 'substituída após ajuste nas opções');
+        this.requestPlanApproval(projectId, plan);
+      }
+      this.changed('project', projectId);
+    }
+    return this.store.getProject(projectId)!;
+  }
+
+  /** Edits a repository that is already on GitHub: visibility, description, topics. */
+  async editPublishedRepo(projectId: string, change: Partial<RepoSettings>): Promise<Project> {
+    const project = this.store.getProject(projectId);
+    if (!project) throw new Error('Projeto não encontrado.');
+    if (!project.githubRepo) throw new Error('Este projeto ainda não está no GitHub.');
+    if (BUSY_STAGES.includes(project.stage)) throw new Error('Espere a etapa atual terminar.');
+    const args = ['repo', 'edit', project.githubRepo];
+    const notes: string[] = [];
+    if (change.visibility === 'public' || change.visibility === 'private') {
+      args.push('--visibility', change.visibility, '--accept-visibility-change-consequences');
+      notes.push(change.visibility === 'public' ? 'agora é público' : 'agora é privado');
+    }
+    if (typeof change.description === 'string') {
+      args.push('--description', change.description.slice(0, 350));
+      notes.push('descrição atualizada');
+    }
+    const topics = change.topics !== undefined ? cleanTopics(change.topics) : undefined;
+    if (topics?.length) {
+      args.push('--add-topic', topics.join(','));
+      notes.push(`tópicos: ${topics.join(', ')}`);
+    }
+    if (!notes.length) return project;
+    await this.gh(this.paths.root, args);
+    const updated = this.store.updateProject(projectId, {
+      ...(change.visibility === 'public' || change.visibility === 'private' ? { visibility: change.visibility } : {}),
+      ...(project.plan
+        ? {
+            plan: {
+              ...project.plan,
+              repo: {
+                ...project.plan.repo,
+                ...(change.visibility === 'public' || change.visibility === 'private' ? { visibility: change.visibility } : {}),
+                ...(typeof change.description === 'string' ? { description: change.description.slice(0, 350) } : {}),
+                ...(topics?.length ? { topics } : {}),
+              },
+            },
+          }
+        : {}),
+    });
+    this.say(projectId, 'system', `GitHub (${project.githubRepo}): ${notes.join('; ')}.`);
+    return updated;
   }
 
   // ---------------------------------------------------------------- finance briefing

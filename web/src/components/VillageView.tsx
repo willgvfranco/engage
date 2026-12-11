@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { RANK, STAGE_LABEL, ago, api, tokens, usd, type AppState, type ModelTier, type Run, type RunEvent } from '../api.ts';
 import { Village, type CrewMode, type CrewVisual, type VillageSnapshot } from '../village/engine.ts';
 import { CrewAvatar } from './CrewAvatar.tsx';
+import { CrewOptions } from './CrewOptions.tsx';
 
 interface Props {
   state: AppState;
@@ -86,7 +87,7 @@ export function VillageView({ state, liveEvents, onOpenProject, onOpenApprovals,
     <div className="village">
       <canvas ref={canvasRef} className="village-canvas" aria-label="Vila da tripulação. Clique num tripulante para ver o que ele está fazendo." />
 
-      <div className="village-hint">Arraste para mover · roda do mouse para zoom · clique num tripulante, numa sala ou na recepção</div>
+      <div className="village-hint">Arraste para mover · roda do mouse para zoom · clique num tripulante para ver opções (idiomas, repositório, quem trabalha)</div>
 
       <div className="village-controls">
         <button className="btn btn-small" onClick={() => villageRef.current?.zoomBy(1.25)} aria-label="Aproximar">
@@ -237,6 +238,8 @@ function AgentPanel({
       </label>
 
       <div className="muted small">Hoje: {todaySpend ? `${usd(todaySpend.usd)} em ${todaySpend.runs} missões` : 'nenhum gasto'}</div>
+
+      <CrewOptions agentId={agentId} state={state} onChanged={onChanged} />
 
       {agentId === 'finance' && (
         <button className="btn btn-small" onClick={onOpenFinance}>

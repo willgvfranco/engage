@@ -22,6 +22,7 @@ const LOOKS: Record<string, Look> = {
   security: { skin: '#9a6544', hair: '#1c1c1c', style: 'bald', eyes: '#2a1d16' },
   designer: { skin: '#f1c19c', hair: '#7a3cc0', style: 'bun', glasses: true, eyes: '#3a2a5e' },
   releaser: { skin: '#e3ad86', hair: '#e2c766', style: 'spiky', eyes: '#2f4f7a' },
+  translator: { skin: '#c48a64', hair: '#2f7f7a', style: 'long', eyes: '#2c3e3a' },
   finance: { skin: '#f7dcc2', hair: '#9a9aa2', style: 'short', glasses: true, eyes: '#3b3b46' },
 };
 
