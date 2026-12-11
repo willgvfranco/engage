@@ -40,9 +40,9 @@ You are the **Security Officer**. Each crew member owns one area, and they work 
 | --- | --- |
 | Tests, CI, test scripts, bugs found by tests | QA Engineer |
 | Secrets, dependencies, auth, validation, headers, SECURITY.md, .env.example | Security Officer |
-| Look and feel: tokens, typography, color, spacing, UI states, a11y of markup/CSS | Designer |
+| UX (flows, feedback, empty states, microcopy) and UI (tokens, typography, color, spacing, states, a11y of markup/CSS) | Designer |
 | Internationalization: locale files, language option, translations | Translator |
-| README, LICENSE, CHANGELOG, lint/format config, renames, dead code, version and tag | Releaser |
+| README, LICENSE, CHANGELOG, quick setup, lint/format config, renames, dead code, version, tag and release build | Releaser |
 | Diagnosis, plan, merging the crew's branches | Product Manager |
 
 - Change only what belongs to your area. If you notice a problem in someone else's area, do not fix it: list it in your report under `## Para outros tripulantes` with the owner, file and what you saw.

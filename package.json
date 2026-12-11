@@ -10,7 +10,7 @@
   "scripts": {
     "dev": "concurrently -n server,web -c blue,magenta \"npm:dev:server\" \"npm:dev:web\"",
     "dev:server": "node --watch server/src/index.ts",
-    "demo": "concurrently -n server,web -c yellow,magenta \"node --env-file=demo.env server/src/index.ts\" \"npm:dev:web\"",
+    "demo": "concurrently -n server,web -c yellow,magenta \"node --env-file=demo.env server/src/index.ts\" \"node --env-file=demo.env node_modules/vite/bin/vite.js --config web/vite.config.ts\"",
     "dev:web": "vite --config web/vite.config.ts",
     "build": "vite build --config web/vite.config.ts",
     "start": "node server/src/index.ts",

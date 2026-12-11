@@ -11,7 +11,8 @@ The UI is a 2D top-down village (canvas) where each crew member walks to their r
 - `npm run dev`: API on 127.0.0.1:4317 (node --watch) + web on http://localhost:5180
 - `scripts/engage.cmd` (desktop shortcut `Engage`): build + `npm start` in one console; closing it stops Engage.
 - `npm run demo`: same, with a fake Claude CLI (`server/test/fake-claude.mjs`) and data in `demo/`
-- Requires Node 26 (native TypeScript, `node:sqlite`), git, the Claude CLI logged in, and gh for pushing.
+- Requires Node 26 (native TypeScript, `node:sqlite`), git, the Claude CLI logged in, the Codex CLI logged in (Designer and Translator run on `codex exec`), and gh for pushing.
+- Demo uses API port 4318, so it never collides with a real Engage on 4317.
 
 ## Test
 

@@ -83,7 +83,13 @@ if (agent === 'Product Manager' && prompt.startsWith('Diagnose')) {
   git('add', '-A');
   git('commit', '--allow-empty', '-m', `chore: ${slug} work`);
   if (agent === 'Releaser') {
-    writeFileSync(join(dirname(reportPath), 'release.json'), JSON.stringify({ name: 'fake-app', description: 'Polished fake app', version: '1.0.0', topics: ['javascript', 'demo'] }));
+    git('tag', '-a', 'v1.0.0', '-m', 'v1.0.0');
+    mkdirSync(join(dirname(reportPath), 'assets'), { recursive: true });
+    writeFileSync(join(dirname(reportPath), 'assets', 'fake-app-1.0.0.zip'), 'zip');
+    writeFileSync(
+      join(dirname(reportPath), 'release.json'),
+      JSON.stringify({ name: 'fake-app', description: 'Polished fake app', version: '1.0.0', topics: ['javascript', 'demo'], notes: '## Highlights\n- First release', assets: ['fake-app-1.0.0.zip', 'missing.zip'] }),
+    );
   }
 }
 

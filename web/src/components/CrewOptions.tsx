@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { LANGUAGES, LANGUAGE_LABEL, STAGE_LABEL, api, type AppState, type Project } from '../api.ts';
+import { LANGUAGES, LANGUAGE_LABEL, LICENSES, LICENSE_LABEL, STAGE_LABEL, api, type AppState, type Project } from '../api.ts';
 
 /** Crew members the plan can switch on or off per project. */
 const OPTIONAL_CREW = ['qa', 'security', 'designer', 'translator'];
@@ -45,6 +45,11 @@ export function CrewOptions({ agentId, state, onChanged }: Props) {
 
   return (
     <section className="crew-options" aria-label="Opções do projeto">
+      {error && (
+        <p className="crew-options-error small" role="alert">
+          {error}
+        </p>
+      )}
       {isPublisher && <VisibilityList projects={projects} selected={project.id} onSelect={setProjectId} run={run} />}
 
       <label className="agent-rank">
@@ -61,8 +66,7 @@ export function CrewOptions({ agentId, state, onChanged }: Props) {
       {isOptional && <CrewToggle key={`${project.id}-${agentId}`} agentId={agentId} project={project} run={run} />}
       {agentId === 'translator' && <LanguagePicker key={project.id} project={project} run={run} />}
       {isPublisher && <RepoForm key={`${project.id}-${project.updatedAt}`} project={project} run={run} />}
-
-      {error && <p className="crew-options-error small">{error}</p>}
+      {isPublisher && <ReleaseOptions key={`rel-${project.id}-${project.updatedAt}`} project={project} run={run} />}
     </section>
   );
 }
@@ -112,10 +116,10 @@ function LanguagePicker({ project, run }: { project: Project; run: Runner }) {
   };
   return (
     <fieldset className="crew-options-block">
-      <legend className="small">Idiomas que o app vai ter (opção de idioma nas configurações)</legend>
+      <legend className="small">Idiomas do app (inglês é o padrão, português a 2ª opção)</legend>
       {LANGUAGES.map((l) => (
         <label key={l} className="check">
-          <input type="checkbox" checked={chosen.has(l)} disabled={chosen.has(l) && chosen.size === 1} onChange={(e) => toggle(l, e.target.checked)} />
+          <input type="checkbox" checked={chosen.has(l)} disabled={l === 'en' || (chosen.has(l) && chosen.size === 1)} onChange={(e) => toggle(l, e.target.checked)} />
           {LANGUAGE_LABEL[l]}
         </label>
       ))}
@@ -220,6 +224,41 @@ function RepoForm({ project, run }: { project: Project; run: Runner }) {
         Salvar destino
       </button>
       <p className="muted small">Nada vai para o GitHub sem a sua aprovação final.</p>
+    </div>
+  );
+}
+
+/** License and branch protection: what the Releaser adds and how main is guarded on GitHub. */
+function ReleaseOptions({ project, run }: { project: Project; run: Runner }) {
+  const repo = project.plan?.repo;
+  if (!repo) return null;
+  const protect = repo.protectMain !== false;
+  const released = ['push_review', 'pushing', 'done'].includes(project.stage);
+  const setProtect = (on: boolean) => {
+    if (project.githubRepo && !window.confirm(on ? `Proteger a branch principal de ${project.githubRepo} agora?` : `Remover a proteção da branch principal de ${project.githubRepo}?`)) return;
+    return run(() => (project.githubRepo ? api.editGithub(project.id, { protectMain: on }) : api.setOptions(project.id, { repo: { protectMain: on } })));
+  };
+  return (
+    <div className="crew-options-block">
+      <div className="feed-title">Licença e proteção</div>
+      <label className="agent-rank">
+        Licença
+        <select value={repo.license ?? 'MIT'} onChange={(e) => run(() => api.setOptions(project.id, { repo: { license: e.target.value } }))}>
+          {LICENSES.map((l) => (
+            <option key={l} value={l}>
+              {LICENSE_LABEL[l] ?? l}
+            </option>
+          ))}
+        </select>
+      </label>
+      {released && <p className="muted small">O Releaser já rodou: a licença nova entra numa nova rodada (peça ao PM).</p>}
+      <label className="check">
+        <input type="checkbox" checked={protect} onChange={(e) => setProtect(e.target.checked)} />
+        Proteger a main: só entra por PR aprovado pelo code owner (você)
+      </label>
+      <p className="muted small">
+        Você, como admin, ainda pode fazer merge dos próprios PRs (o GitHub não deixa o autor aprovar o próprio PR). Em repo privado, a proteção exige GitHub Pro.
+      </p>
     </div>
   );
 }

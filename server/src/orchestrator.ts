@@ -5,7 +5,9 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { loadAgents } from './agents.ts';
-import { locateClaude, runDoctor, spawnClaude, type Doctor } from './claude.ts';
+import { locateClaude, runDoctor, spawnClaude, type Doctor, type SpawnedRun } from './claude.ts';
+import { codexIsolationDir, spawnCodex } from './codex.ts';
+import type { StreamEvent } from './streamParser.ts';
 import type { Store } from './db.ts';
 import {
   DEFAULT_BUDGETS,
@@ -22,7 +24,7 @@ import {
 } from './finance.ts';
 import { addWorktree, commitLeftovers, git, githubSlug, hasCommitsAhead, importSource, merge, mergeInProgress, tryGit } from './git.ts';
 import { extractFencedJson } from './streamParser.ts';
-import { LANGUAGES, type AgentDef, type Approval, type ModelTier, type Plan, type Project, type RepoSettings, type Run, type Stage, type Usage } from './types.ts';
+import { LANGUAGES, LICENSES, type AgentDef, type Approval, type ModelTier, type Plan, type Project, type RepoSettings, type Run, type Stage, type Usage } from './types.ts';
 
 const exec = promisify(execFile);
 const HOUR = 3_600_000;
@@ -40,14 +42,26 @@ export interface ProjectOptions {
 function cleanLanguages(value: unknown): string[] | null {
   if (!Array.isArray(value)) return null;
   const set = new Set(value.filter((l): l is string => typeof l === 'string'));
-  const list = LANGUAGES.filter((l) => set.has(l));
-  return list.length ? list : null;
+  if (!set.size) return null;
+  // English is always the default and fallback.
+  set.add('en');
+  return LANGUAGES.filter((l) => set.has(l));
 }
 
 function cleanTopics(value: unknown): string[] | undefined {
   const raw = Array.isArray(value) ? value : typeof value === 'string' ? value.split(',') : null;
   if (!raw) return undefined;
   return [...new Set(raw.map((t) => String(t).trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '')).filter(Boolean))].slice(0, 20);
+}
+
+function cleanLicense(value: unknown): string | undefined {
+  return typeof value === 'string' && (LICENSES as readonly string[]).includes(value) ? value : undefined;
+}
+
+interface ReleaseInfo {
+  version: string | null;
+  notes: string;
+  assets: string[];
 }
 
 function repoSlug(name: string): string {
@@ -140,6 +154,7 @@ export class Orchestrator {
     this.ticker = setInterval(() => this.pump(), 30_000);
     this.ticker.unref();
     this.resumeInterrupted();
+    void this.syncGithubVisibility();
   }
 
   /** A restart (for example node --watch) kills running agents. Pick their pipelines back up. */
@@ -345,6 +360,7 @@ export class Orchestrator {
     const runId = pending.run.id;
     const agent = this.agents.get(req.agentId)!;
     const model = resolveModel(agent.model, this.modelOverrides()[agent.id] ?? null, level);
+    const engineModel = agent.engineModel ?? 'gpt-6.2-sol';
     const live: Live = { kill: () => {}, stopReason: null };
     this.live.set(runId, live);
 
@@ -357,12 +373,17 @@ export class Orchestrator {
     };
 
     this.store.updateRun(runId, { status: 'running', model, startedAt: Date.now(), activity: 'iniciando' });
-    if (model !== (this.modelOverrides()[agent.id] ?? agent.model)) {
+    if (agent.engine === 'claude' && model !== (this.modelOverrides()[agent.id] ?? agent.model)) {
       this.logEvent(runId, 'finance', `Finanças rebaixou ${agent.name} para ${model} (orçamento em nível "${level}").`);
     }
     this.changed('run', req.projectId);
 
-    if (!this.claudeBin) {
+    const codexBin = this.doctor?.codexBin ?? null;
+    if (agent.engine === 'codex' && !codexBin) {
+      finish({ status: 'failed', error: 'CLI do Codex não encontrado. Instale com: npm install -g @openai/codex e rode codex login.' });
+      return;
+    }
+    if (agent.engine === 'claude' && !this.claudeBin) {
       finish({ status: 'failed', error: 'CLI do Claude não encontrado. Veja o Diagnóstico.' });
       return;
     }
@@ -397,7 +418,8 @@ export class Orchestrator {
         }),
         { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
       );
-      costUsd = estimateCost(model, total);
+      // Codex runs on the ChatGPT plan: tokens are tracked, but they do not spend the Claude budget.
+      costUsd = agent.engine === 'codex' ? 0 : estimateCost(model, total);
       this.store.updateRun(runId, { ...total, costUsd: Math.max(costUsd, finalCost), toolCalls, activity });
       this.changed('run', req.projectId);
 
@@ -409,24 +431,12 @@ export class Orchestrator {
       }
     };
 
-    const spawned = spawnClaude({
-      bin: this.claudeBin,
-      agent,
-      model,
-      effort: agent.effort,
-      cwd: req.cwd,
-      prompt: req.prompt,
-      systemPromptFile,
-      extraDirs,
-      resumeSessionId: req.resumeSessionId,
-      allowedTools: req.allowedTools,
-      disallowedTools: req.disallowedTools,
-      onEvent: (ev) => {
+    const onEvent = (ev: StreamEvent) => {
         switch (ev.kind) {
           case 'init':
             sessionId = ev.sessionId;
             this.store.updateRun(runId, { sessionId });
-            this.logEvent(runId, 'system', `Sessão iniciada (${ev.model || model}).`);
+            this.logEvent(runId, 'system', `Sessão iniciada (${agent.engine === 'codex' ? `codex ${engineModel}` : ev.model || model}).`);
             break;
           case 'text':
             this.logEvent(runId, 'text', ev.text);
@@ -453,14 +463,45 @@ export class Orchestrator {
             finalCost = ev.costUsd;
             break;
         }
-      },
-      onStderr: (raw) => {
-        const line = raw.replace(/\x1b\[[0-9;]*m/g, '');
-        stderrTail.push(line);
-        if (stderrTail.length > 40) stderrTail.shift();
-        this.logEvent(runId, 'stderr', line);
-      },
-    });
+    };
+    const onStderr = (raw: string) => {
+      const line = raw.replace(/\x1b\[[0-9;]*m/g, '');
+      stderrTail.push(line);
+      if (stderrTail.length > 40) stderrTail.shift();
+      this.logEvent(runId, 'stderr', line);
+    };
+
+    let spawned: SpawnedRun;
+    if (agent.engine === 'codex') {
+      spawned = spawnCodex({
+        bin: codexBin!,
+        model: engineModel,
+        effort: agent.effort,
+        cwd: req.cwd,
+        // codex exec has no system prompt flag: instructions and task go together.
+        prompt: `${this.systemPrompt(agent, req, project)}\n\n---\n\n# Task\n\n${req.prompt}`,
+        extraDirs,
+        isolationDir: codexIsolationDir(this.paths.dataDir),
+        onEvent,
+        onStderr,
+      });
+    } else {
+      spawned = spawnClaude({
+        bin: this.claudeBin!,
+        agent,
+        model,
+        effort: agent.effort,
+        cwd: req.cwd,
+        prompt: req.prompt,
+        systemPromptFile,
+        extraDirs,
+        resumeSessionId: req.resumeSessionId,
+        allowedTools: req.allowedTools,
+        disallowedTools: req.disallowedTools,
+        onEvent,
+        onStderr,
+      });
+    }
     live.kill = spawned.kill;
 
     const { code } = await spawned.done;
@@ -661,8 +702,11 @@ export class Orchestrator {
       repo: {
         name: raw.repo?.name || fallbackName,
         description: raw.repo?.description ?? '',
-        visibility: project.visibility === 'public' || raw.repo?.visibility === 'public' ? project.visibility : 'private',
+        // Public when the owner picked it in the dialog or asked for it in the notes (the PM reads them).
+        visibility: project.visibility === 'public' || raw.repo?.visibility === 'public' ? 'public' : 'private',
         topics: cleanTopics(raw.repo?.topics),
+        license: cleanLicense(raw.repo?.license) ?? 'MIT',
+        protectMain: true,
       },
       languages: cleanLanguages(raw.languages) ?? [...LANGUAGES],
     };
@@ -685,8 +729,22 @@ export class Orchestrator {
       `Your mission on this project, as ${this.agents.get(agentId)?.name}.`,
       focus ? `The PM asked you to focus on:\n${focus}` : 'Use your own judgement on what matters most.',
       ownerNote ? `Note from the owner: ${ownerNote}` : '',
-      'Commit your work on the current branch as you go. Write your report before you finish.',
+      this.commitHint(agentId),
     ].join('\n\n');
+  }
+
+  /** Codex's sandbox keeps .git read-only: Codex agents leave the commit to Engage. */
+  private commitHint(agentId: string): string {
+    return this.agents.get(agentId)?.engine === 'codex'
+      ? 'Do not run git commit (the sandbox keeps .git read-only): Engage commits your changes when you finish. Write your report before you finish.'
+      : 'Commit your work on the current branch as you go. Write your report before you finish.';
+  }
+
+  private leftoverMessage(agentId: string, languages?: string[]): string {
+    const codex = this.agents.get(agentId)?.engine === 'codex';
+    if (agentId === 'designer') return codex ? 'style(ui): improve UX flows and visual polish' : 'style(ui): commit remaining design changes';
+    if (agentId === 'translator') return codex ? `feat(i18n): add language option and translations (${(languages ?? []).join(', ')})` : 'feat(i18n): commit remaining translation changes';
+    return `chore(${agentId}): commit remaining crew changes`;
   }
 
   private async polish(id: string, opts: PipelineOptions): Promise<string[]> {
@@ -713,7 +771,7 @@ export class Orchestrator {
           reportPath: join(ws.reports, `${a}.md`),
           prompt: this.crewPrompt(a, opts.focus?.[a] ?? plan.crew[a]?.focus ?? '', opts.ownerNote),
         });
-        if (run.status === 'done') await commitLeftovers(ws.wt(a), `chore(${a}): commit remaining crew changes`);
+        if (run.status === 'done') await commitLeftovers(ws.wt(a), this.leftoverMessage(a));
         return { agent: a, ok: run.status === 'done', error: run.error };
       }),
     );
@@ -783,7 +841,7 @@ export class Orchestrator {
         `Languages to support: ${languages.join(', ')}.`,
         (opts.focus?.translator ?? crew.focus) ? `The PM asked you to focus on:\n${opts.focus?.translator ?? crew.focus}` : '',
         opts.ownerNote ? `Note from the owner: ${opts.ownerNote}` : '',
-        'Commit your work on the current branch as you go. Write your report before you finish.',
+        this.commitHint('translator'),
       ].join('\n\n'),
     });
     if (run.status !== 'done') {
@@ -792,7 +850,7 @@ export class Orchestrator {
       this.say(id, 'system', `O Translator não concluiu (${run.error ?? run.status}). O app segue sem tradução; peça uma nova rodada ao PM se quiser.`);
       return;
     }
-    await commitLeftovers(wt, 'feat(i18n): commit remaining translation changes');
+    await commitLeftovers(wt, this.leftoverMessage('translator', languages));
   }
 
   private async revalidate(id: string, opts: PipelineOptions) {
@@ -831,7 +889,9 @@ export class Orchestrator {
         'Prepare the release, as described in your instructions.',
         `Proposed repository: ${project.plan?.repo.name} — ${project.plan?.repo.description}`,
         project.githubRepo ? `Existing GitHub repository: ${project.githubRepo}` : 'No GitHub repository yet; Engage will create one.',
+        `License (SPDX id chosen by the owner): ${project.plan?.repo.license ?? 'MIT'}${project.plan?.repo.license === 'none' ? ' (no LICENSE file, all rights reserved)' : ''}`,
         author ? `Copyright holder for LICENSE: ${author}` : '',
+        `Release files folder: ${join(ws.reports, 'assets')}`,
         `Crew reports are in ${ws.reports}; use them for the CHANGELOG.`,
         opts.ownerNote ? `Note from the owner: ${opts.ownerNote}` : '',
       ].join('\n'),
@@ -863,20 +923,27 @@ export class Orchestrator {
     const project = this.setStage(id, 'push_review', { error: null, failedStage: null });
     if (this.store.pendingApproval('push', id)) return;
     const ws = this.ws(project);
-    const release = this.readReports(project).find((r) => r.name === 'release.json');
-    let version: string | null = null;
-    try {
-      version = release ? JSON.parse(release.content).version ?? null : null;
-    } catch {
-      version = null;
-    }
+    const { version, assets } = this.releaseInfo(project);
     const existing = project.githubRepo;
+    const repo = project.plan?.repo;
+    const extras = {
+      license: repo?.license ?? 'MIT',
+      protectMain: repo?.protectMain !== false,
+      assets,
+    };
     this.store.createApproval({
       projectId: id,
       kind: 'push',
       title: existing ? `Enviar PR para ${existing}` : `Criar repositório ${project.plan?.repo.name} no GitHub`,
       details: existing
-        ? { mode: 'existing', repo: existing, branch: 'engage/polish', version, effect: 'Envia a branch engage/polish e abre um Pull Request. Nada vai direto para a branch principal.' }
+        ? {
+            mode: 'existing',
+            repo: existing,
+            branch: 'engage/polish',
+            version,
+            ...extras,
+            effect: 'Envia a branch engage/polish e abre um Pull Request (nada vai direto para a branch principal) e deixa a release como rascunho até você fazer o merge.',
+          }
         : {
             mode: 'new',
             repo: project.plan?.repo.name,
@@ -884,7 +951,8 @@ export class Orchestrator {
             visibility: project.plan?.repo.visibility ?? project.visibility,
             topics: project.plan?.repo.topics ?? [],
             version,
-            effect: 'Cria o repositório na sua conta com o gh e envia a branch main e as tags.',
+            ...extras,
+            effect: 'Cria o repositório na sua conta com o gh, envia a main e as tags, protege a main e publica a release com os arquivos para baixar.',
           },
     });
     this.say(id, 'system', `Tudo pronto em ${ws.wt('integration')}. Aguardando sua aprovação para enviar ao GitHub.`);
@@ -913,6 +981,7 @@ export class Orchestrator {
     const plan = project.plan!;
 
     if (project.githubRepo) {
+      if (plan.repo.protectMain !== false) await this.addCodeowners(wt);
       const url = `https://github.com/${project.githubRepo}.git`;
       await git(wt, ['push', url, 'HEAD:refs/heads/engage/polish', '--follow-tags']);
       const base = (await this.gh(wt, ['repo', 'view', project.githubRepo, '--json', 'defaultBranchRef', '-q', '.defaultBranchRef.name'])) || 'main';
@@ -923,9 +992,12 @@ export class Orchestrator {
       ]);
       this.setStage(id, 'done', { githubUrl: prUrl.split(/\r?\n/).pop() ?? prUrl });
       this.say(id, 'system', `Pull Request aberto: ${prUrl}`);
+      if (plan.repo.protectMain !== false) await this.protectBranch(id, project.githubRepo, base);
+      await this.publishRelease(id, project, project.githubRepo, true);
       return;
     }
 
+    if (plan.repo.protectMain !== false) await this.addCodeowners(wt);
     await this.gh(wt, [
       'repo', 'create', plan.repo.name,
       plan.repo.visibility === 'public' ? '--public' : '--private',
@@ -939,8 +1011,109 @@ export class Orchestrator {
         this.say(id, 'system', `Repositório criado, mas não consegui aplicar os tópicos: ${errorText(err)}`),
       );
     }
-    this.setStage(id, 'done', { githubRepo: info.nameWithOwner, githubUrl: info.url });
+    this.setStage(id, 'done', { githubRepo: info.nameWithOwner, githubUrl: info.url, visibility: plan.repo.visibility });
     this.say(id, 'system', `Repositório publicado: ${info.url}`);
+    if (plan.repo.protectMain !== false) await this.protectBranch(id, info.nameWithOwner, 'main');
+    await this.publishRelease(id, project, info.nameWithOwner, false);
+  }
+
+  private releaseInfo(project: Project): ReleaseInfo {
+    const dir = this.ws(project).reports;
+    let info: any = {};
+    try {
+      info = JSON.parse(readFileSync(join(dir, 'release.json'), 'utf8'));
+    } catch {
+      info = {};
+    }
+    const assets = (Array.isArray(info.assets) ? info.assets : [])
+      .filter((a: unknown): a is string => typeof a === 'string' && !/[\\/]/.test(a))
+      .filter((a: string) => existsSync(join(dir, 'assets', a)));
+    return { version: typeof info.version === 'string' ? info.version : null, notes: typeof info.notes === 'string' ? info.notes : '', assets };
+  }
+
+  private ownerLogin: string | null = null;
+  private async githubLogin(cwd: string): Promise<string> {
+    this.ownerLogin ??= await this.gh(cwd, ['api', 'user', '-q', '.login']);
+    return this.ownerLogin;
+  }
+
+  /** Adds .github/CODEOWNERS naming the owner, so their review is what unlocks merges. */
+  private async addCodeowners(wt: string) {
+    const file = join(wt, '.github', 'CODEOWNERS');
+    if (existsSync(file)) return;
+    const login = await this.githubLogin(wt);
+    await mkdir(join(wt, '.github'), { recursive: true });
+    await writeFile(file, `# Every change needs a review from the owner.\n* @${login}\n`, 'utf8');
+    await git(wt, ['add', '.github/CODEOWNERS']);
+    await git(wt, ['commit', '-m', 'chore: add CODEOWNERS']);
+  }
+
+  /**
+   * Main only changes through pull requests approved by a code owner. Admins (the owner) may still
+   * merge their own PRs: GitHub never lets an author approve their own pull request.
+   */
+  async protectBranch(projectId: string, repo: string, branch: string): Promise<boolean> {
+    const body = {
+      required_status_checks: null,
+      enforce_admins: false,
+      required_pull_request_reviews: { required_approving_review_count: 1, require_code_owner_reviews: true, dismiss_stale_reviews: true },
+      restrictions: null,
+      allow_force_pushes: false,
+      allow_deletions: false,
+    };
+    const file = join(this.paths.dataDir, `protection-${projectId}.json`);
+    await writeFile(file, JSON.stringify(body), 'utf8');
+    try {
+      await this.gh(this.paths.root, ['api', '-X', 'PUT', `repos/${repo}/branches/${branch}/protection`, '--input', file]);
+      this.say(projectId, 'system', `Branch ${branch} protegida em ${repo}: só entra por Pull Request aprovado pelo code owner.`);
+      return true;
+    } catch (err) {
+      const msg = errorText(err);
+      const plan = /upgrade|GitHub Pro|not available|403/i.test(msg)
+        ? ' O GitHub só protege branches de repositórios privados nos planos pagos (Pro/Team); em repositório público funciona no plano grátis.'
+        : '';
+      this.say(projectId, 'system', `Não consegui proteger ${branch} em ${repo}: ${msg.slice(0, 200)}.${plan}`);
+      return false;
+    }
+  }
+
+  /** Publishes the GitHub release for the Releaser's tag, with the downloadable files. Draft when the work is still in a PR. */
+  private async publishRelease(projectId: string, project: Project, repo: string, draft: boolean) {
+    const fresh = this.store.getProject(projectId) ?? project;
+    const { version, notes, assets } = this.releaseInfo(fresh);
+    if (!version) return;
+    const tag = `v${version.replace(/^v/, '')}`;
+    const wt = this.ws(fresh).wt('integration');
+    if (!(await tryGit(wt, ['rev-parse', '--verify', `refs/tags/${tag}`]))) {
+      this.say(projectId, 'system', `Sem a tag ${tag}; release não publicada.`);
+      return;
+    }
+    const notesFile = join(this.ws(fresh).reports, 'release-notes.md');
+    await writeFile(notesFile, notes || `Release ${tag}.`, 'utf8');
+    const files = assets.map((a) => join(this.ws(fresh).reports, 'assets', a));
+    try {
+      const url = await this.gh(wt, [
+        'release', 'create', tag, ...files,
+        '--repo', repo, '--title', tag, '--notes-file', notesFile, '--verify-tag',
+        ...(draft ? ['--draft'] : ['--latest']),
+      ]);
+      this.say(projectId, 'system', `${draft ? 'Release em rascunho (publique depois do merge)' : 'Release publicada'}: ${url}${files.length ? ` · ${files.length} arquivo(s) para baixar` : ''}`);
+    } catch (err) {
+      this.say(projectId, 'system', `Não consegui criar a release ${tag}: ${errorText(err).slice(0, 200)}`);
+    }
+  }
+
+  /** Reads each GitHub repository's real visibility, so the Publisher panel never shows a stale one. */
+  private async syncGithubVisibility() {
+    if (process.env.ENGAGE_DEMO || !this.doctor?.ghLoggedIn) return;
+    for (const p of this.store.listProjects()) {
+      if (!p.githubRepo) continue;
+      const vis = await this.gh(this.paths.root, ['repo', 'view', p.githubRepo, '--json', 'visibility', '-q', '.visibility']).catch(() => '');
+      if (/^(public|private)$/i.test(vis) && vis.toLowerCase() !== p.visibility) {
+        this.store.updateProject(p.id, { visibility: vis.toLowerCase() as 'public' | 'private' });
+        this.changed('project', p.id);
+      }
+    }
   }
 
   private prBody(project: Project): string {
@@ -1092,6 +1265,8 @@ export class Orchestrator {
       description: change.description !== undefined ? String(change.description).slice(0, 350) : current.description,
       visibility: visibility ?? current.visibility,
       topics: change.topics !== undefined ? cleanTopics(change.topics) : current.topics,
+      license: cleanLicense(change.license) ?? current.license ?? 'MIT',
+      protectMain: typeof change.protectMain === 'boolean' ? change.protectMain : current.protectMain !== false,
       ownerSet: true,
     };
     if (JSON.stringify(repo) === JSON.stringify(current)) return;
@@ -1115,8 +1290,10 @@ export class Orchestrator {
     const project = this.store.getProject(projectId);
     if (!project) throw new Error('Projeto não encontrado.');
     if (opts.repo) {
-      if (project.githubRepo) throw new Error('Este projeto já está no GitHub; use a edição do repositório publicado.');
-      this.updateRepoPlan(projectId, opts.repo);
+      // A repository already on GitHub is edited live (editPublishedRepo); only the Releaser's license stays in the plan.
+      const liveKeys = Object.keys(opts.repo).filter((k) => k !== 'license' && (opts.repo as Record<string, unknown>)[k] !== undefined);
+      if (project.githubRepo && liveKeys.length) throw new Error('Este projeto já está no GitHub; use a edição do repositório publicado.');
+      this.updateRepoPlan(projectId, project.githubRepo ? { license: opts.repo.license } : opts.repo);
     }
     const fresh = this.store.getProject(projectId)!;
     if ((opts.languages !== undefined || opts.crew) && !fresh.plan) throw new Error('O PM ainda não fez o plano deste projeto.');
@@ -1153,11 +1330,13 @@ export class Orchestrator {
     if (!project) throw new Error('Projeto não encontrado.');
     if (!project.githubRepo) throw new Error('Este projeto ainda não está no GitHub.');
     if (BUSY_STAGES.includes(project.stage)) throw new Error('Espere a etapa atual terminar.');
-    const args = ['repo', 'edit', project.githubRepo];
+    const repo = project.githubRepo;
+    const visibility = change.visibility === 'public' || change.visibility === 'private' ? change.visibility : undefined;
+    const args = ['repo', 'edit', repo];
     const notes: string[] = [];
-    if (change.visibility === 'public' || change.visibility === 'private') {
-      args.push('--visibility', change.visibility, '--accept-visibility-change-consequences');
-      notes.push(change.visibility === 'public' ? 'agora é público' : 'agora é privado');
+    if (visibility) {
+      args.push('--visibility', visibility, '--accept-visibility-change-consequences');
+      notes.push(visibility === 'public' ? 'agora é público' : 'agora é privado');
     }
     if (typeof change.description === 'string') {
       args.push('--description', change.description.slice(0, 350));
@@ -1168,27 +1347,43 @@ export class Orchestrator {
       args.push('--add-topic', topics.join(','));
       notes.push(`tópicos: ${topics.join(', ')}`);
     }
-    if (!notes.length) return project;
-    await this.gh(this.paths.root, args);
+    if (notes.length) {
+      await this.gh(this.paths.root, args);
+      this.say(projectId, 'system', `GitHub (${repo}): ${notes.join('; ')}.`);
+    }
+
+    const protect = typeof change.protectMain === 'boolean' ? change.protectMain : project.plan?.repo.protectMain !== false;
+    // Protection is the default and follows visibility changes (a private repo on the free plan cannot have it).
+    if (typeof change.protectMain === 'boolean' || (visibility && protect)) {
+      const branch = (await this.gh(this.paths.root, ['repo', 'view', repo, '--json', 'defaultBranchRef', '-q', '.defaultBranchRef.name'])) || 'main';
+      if (protect) await this.protectBranch(projectId, repo, branch);
+      else {
+        await this.gh(this.paths.root, ['api', '-X', 'DELETE', `repos/${repo}/branches/${branch}/protection`]).catch(() => '');
+        this.say(projectId, 'system', `Proteção removida da branch ${branch} em ${repo}.`);
+      }
+    }
+
     const updated = this.store.updateProject(projectId, {
-      ...(change.visibility === 'public' || change.visibility === 'private' ? { visibility: change.visibility } : {}),
+      ...(visibility ? { visibility } : {}),
       ...(project.plan
         ? {
             plan: {
               ...project.plan,
               repo: {
                 ...project.plan.repo,
-                ...(change.visibility === 'public' || change.visibility === 'private' ? { visibility: change.visibility } : {}),
+                ...(visibility ? { visibility } : {}),
                 ...(typeof change.description === 'string' ? { description: change.description.slice(0, 350) } : {}),
                 ...(topics?.length ? { topics } : {}),
+                protectMain: protect,
               },
             },
           }
         : {}),
     });
-    this.say(projectId, 'system', `GitHub (${project.githubRepo}): ${notes.join('; ')}.`);
+    this.changed('project', projectId);
     return updated;
   }
+
 
   // ---------------------------------------------------------------- finance briefing
 

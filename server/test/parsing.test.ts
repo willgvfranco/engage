@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { join } from 'node:path';
 import { loadAgents, parseAgent } from '../src/agents.ts';
 import { buildArgs } from '../src/claude.ts';
+import { CodexParser, buildCodexArgs, isolatedEnv } from '../src/codex.ts';
+import { tmpdir } from 'node:os';
 import { extractFencedJson, parseStreamLine } from '../src/streamParser.ts';
 
 describe('stream-json parser', () => {
@@ -73,6 +75,8 @@ describe('agent definitions', () => {
     }
     expect(agents.get('designer')!.essential).toBe(false);
     expect(agents.get('translator')!.essential).toBe(false);
+    for (const id of ['designer', 'translator']) expect(agents.get(id)).toMatchObject({ engine: 'codex', engineModel: 'gpt-6.2-sol', effort: 'medium' });
+    expect(agents.get('releaser')!.engine).toBe('claude');
     expect(agents.get('finance')!.model).toBe('haiku');
   });
 });
@@ -85,5 +89,38 @@ describe('claude CLI arguments', () => {
     expect(args.slice(args.indexOf('--allowedTools') + 1, args.indexOf('--disallowedTools'))).toEqual(['Read', 'Bash(git log:*)']);
     expect(args.slice(args.indexOf('--resume'), args.indexOf('--resume') + 2)).toEqual(['--resume', 's']);
     expect(args.slice(args.indexOf('--effort'), args.indexOf('--effort') + 2)).toEqual(['--effort', 'medium']);
+  });
+});
+
+describe('codex', () => {
+  it('maps codex JSONL to Engage events', () => {
+    const p = new CodexParser();
+    const ev = (o: unknown) => p.parse(JSON.stringify(o));
+    expect(ev({ type: 'thread.started', thread_id: 't1' })).toEqual([{ kind: 'init', sessionId: 't1', model: '' }]);
+    expect(ev({ type: 'item.started', item: { type: 'command_execution', command: 'npm test' } })[0]).toMatchObject({ kind: 'tool', summary: 'Shell: npm test' });
+    expect(ev({ type: 'item.completed', item: { type: 'command_execution', command: 'x', exit_code: 1, status: 'failed' } })[0]).toMatchObject({ kind: 'tool_result', isError: true });
+    expect(ev({ type: 'item.completed', item: { type: 'agent_message', text: 'pronto' } })[0]).toMatchObject({ kind: 'text', text: 'pronto' });
+    expect(ev({ type: 'turn.completed', usage: { input_tokens: 100, cached_input_tokens: 60, output_tokens: 10, reasoning_output_tokens: 5 } })[0]).toMatchObject({
+      kind: 'usage',
+      usage: { inputTokens: 40, cacheReadTokens: 60, outputTokens: 15 },
+    });
+    expect(p.lastText).toBe('pronto');
+    expect(ev('not json' as unknown)).toEqual([]);
+  });
+
+  it('runs headless in the workspace sandbox with no approvals', () => {
+    const args = buildCodexArgs({ model: 'gpt-6.2-sol', effort: 'max', cwd: 'C:/wt', extraDirs: ['C:/reports'] });
+    expect(args.slice(0, 2)).toEqual(['exec', '--json']);
+    expect(args).toContain('approval_policy="never"');
+    expect(args).toContain('model_reasoning_effort="xhigh"');
+    expect(args.join(' ')).toContain('-s workspace-write');
+    expect(args.join(' ')).toContain('--add-dir C:/reports');
+    expect(args.at(-1)).toBe('-');
+  });
+
+  it('blocks git push and gh inside runs', () => {
+    const env = isolatedEnv(join(tmpdir(), 'engage-isolation-test'));
+    expect(env.GH_TOKEN).toBe('');
+    expect(env.GIT_CONFIG_VALUE_0).toBe('https://');
   });
 });

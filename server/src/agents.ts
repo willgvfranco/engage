@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { AgentDef, Effort, ModelTier } from './types.ts';
+import type { AgentDef, Effort, Engine, ModelTier } from './types.ts';
 
 const MODELS: ModelTier[] = ['opus', 'sonnet', 'haiku'];
 const EFFORTS: Effort[] = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -40,12 +40,16 @@ export function parseAgent(source: string, fileName = 'agent'): AgentDef {
   if (!meta.id) throw new Error(`${fileName}: missing id`);
   if (!MODELS.includes(model)) throw new Error(`${fileName}: invalid model "${model}"`);
   if (!EFFORTS.includes(effort)) throw new Error(`${fileName}: invalid effort "${effort}"`);
+  const engine = (meta.engine ?? 'claude') as Engine;
+  if (engine !== 'claude' && engine !== 'codex') throw new Error(`${fileName}: invalid engine "${engine}"`);
   return {
     id: meta.id,
     name: meta.name ?? meta.id,
     room: meta.room ?? '',
     model,
     effort,
+    engine,
+    engineModel: meta.engineModel || null,
     essential: meta.essential !== 'false',
     order: Number(meta.order ?? 99),
     allowedTools: splitList(meta.allowedTools),

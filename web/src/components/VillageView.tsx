@@ -188,9 +188,15 @@ function AgentPanel({
         <CrewAvatar agentId={agentId} model={visual.model} size={52} working={visual.mode === 'working'} />
         <div>
           <strong>{agent.name}</strong>
-          <span className={`rank rank-${visual.model}`}>
-            {RANK[visual.model]} · {visual.model}
-          </span>
+          {agent.engine === 'codex' ? (
+            <span className="rank rank-codex">
+              Codex · {agent.engineModel ?? 'padrão'} · {agent.effort}
+            </span>
+          ) : (
+            <span className={`rank rank-${visual.model}`}>
+              {RANK[visual.model]} · {visual.model}
+            </span>
+          )}
           <span className="muted small">{agent.room}</span>
         </div>
         <button className="btn btn-small agent-close" onClick={onClose} aria-label="Fechar">
@@ -227,6 +233,12 @@ function AgentPanel({
         </div>
       )}
 
+      {agent.engine === 'codex' ? (
+        <p className="muted small">
+          Roda no Codex (plano do ChatGPT): não gasta o orçamento do Claude. Para trocar de motor ou modelo, edite <code>engine</code> e{' '}
+          <code>engineModel</code> em <code>agents/{agentId}.md</code>.
+        </p>
+      ) : (
       <label className="agent-rank">
         Patente (próximas missões)
         <select value={override ?? ''} onChange={(e) => api.setModel(agentId, (e.target.value || null) as ModelTier | null).then(onChanged)}>
@@ -236,6 +248,7 @@ function AgentPanel({
           <option value="haiku">haiku · amarelo</option>
         </select>
       </label>
+      )}
 
       <div className="muted small">Hoje: {todaySpend ? `${usd(todaySpend.usd)} em ${todaySpend.runs} missões` : 'nenhum gasto'}</div>
 

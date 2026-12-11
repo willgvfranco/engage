@@ -83,7 +83,7 @@ export function createApi(orchestrator: Orchestrator, store: Store, opts: { webD
     orchestrator.setProjectOptions(id, { repo: body.repo, languages: body.languages, crew: body.crew }),
   );
   route('PATCH', /^\/api\/projects\/([\w-]+)\/github$/, ([id], body) =>
-    orchestrator.editPublishedRepo(id, { visibility: body.visibility, description: body.description, topics: body.topics }),
+    orchestrator.editPublishedRepo(id, { visibility: body.visibility, description: body.description, topics: body.topics, protectMain: body.protectMain }),
   );
   route('POST', /^\/api\/approvals\/([\w-]+)$/, ([id], body) => {
     if (body.decision !== 'approve' && body.decision !== 'reject') throw new HttpError(400, 'decision deve ser approve ou reject.');

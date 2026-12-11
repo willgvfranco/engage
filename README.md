@@ -6,7 +6,7 @@ Local AI crew that takes a raw, vibe-coded app and ships it portfolio-ready: tes
 You ──► Product Manager ── diagnosis, A–F grades, plan ──► ✋ you approve
             ├── QA Engineer ─────┐
             ├── Security Officer ├──► PM merges branches ──► QA revalidates ──► Releaser ──► ✋ you approve ──► GitHub
-            └── Designer ────────┘        (Translator adds pt-BR/en/ru/fr/es after the merge)
+            └── Designer ────────┘        (Translator adds English as default, then pt-BR/ru/fr/es)
                     (Finance Officer watches every run)
 ```
 
@@ -17,14 +17,22 @@ You ──► Product Manager ── diagnosis, A–F grades, plan ──► ✋
 | Product Manager | 🔵 sonnet | Diagnoses the project, grades it, plans the crew's work, resolves merge conflicts, talks with you |
 | QA Engineer | 🔵 sonnet | Unit/integration tests, Playwright E2E, responsive checks at 375/768/1440, CI workflow, bug fixes |
 | Security Officer | 🔵 sonnet | OWASP Top 10 / ASVS L1, secrets in code and git history, dependency audit, RLS, headers, `SECURITY.md` |
-| Designer | 🔵 sonnet | Design tokens, type scale, WCAG AA contrast, consistent components, missing UI states, usability |
-| Translator | 🔵 sonnet | i18n with the stack's standard library, a language option in the app's settings (pt-BR, English, Русский, Français, Español), real translations |
-| Releaser | 🔵 sonnet | Cleanup and English naming, lint/format, README, LICENSE, CHANGELOG, semver tag |
+| Designer (UX/UI) | 🟢 codex gpt-6.2-sol | Design tokens, type scale, WCAG AA contrast, consistent components, missing UI states, usability |
+| Translator | 🟢 codex gpt-6.2-sol | i18n with the stack's standard library, a language option in the app's settings (English default, then Português, Русский, Français, Español), real translations. Runs after the Designer |
+| Releaser | 🔵 sonnet | Marketing-style compact README, verified one-command quick setup, chosen license, semver tag, downloadable release build. All in English |
 | Finance Officer | 🟡 haiku | Writes spending briefings. Enforcement itself is plain code (see below) |
 
 Uniform color is the model rank: 🔴 opus (command), 🔵 sonnet (science), 🟡 haiku (operations). All agents run with `--effort medium`. You can promote or demote anyone from the UI; it applies to the next run.
 
 Click any crew member in the village for per-project options: switch QA/Security/Designer/Translator on or off and edit their focus, pick the Translator's languages, and on the Releaser (the publisher, at the Post Office) choose each repository's name, description, topics and visibility. Projects already on GitHub change visibility through `gh` after a confirmation.
+
+### Codex agents
+
+An agent's frontmatter picks its engine: `engine: codex` and `engineModel: gpt-6.2-sol` run it with `codex exec` (ChatGPT plan, does not spend the Claude budget) at the agent's `effort`. Codex runs use the workspace-write sandbox with network on, no approvals, and an environment where `git push` and `gh` cannot authenticate. Its sandbox keeps `.git` read-only, so Engage commits a Codex agent's work when it finishes. Needs `npm install -g @openai/codex` and `codex login`.
+
+### Publishing
+
+After the push approval Engage creates the repository (or opens a PR on an existing one), adds `.github/CODEOWNERS`, protects the default branch (changes only through PRs approved by the code owner; admins can still merge their own PRs because GitHub never lets authors approve themselves) and publishes the GitHub release with the Releaser's files. In PR mode the release stays a draft until you merge. Branch protection on private repositories needs GitHub Pro.
 
 Agents are plain Markdown files in [`agents/`](agents/): frontmatter for model, effort and tool permissions, then the prompt. Edit them freely.
 

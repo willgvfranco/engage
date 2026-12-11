@@ -1,7 +1,7 @@
 import type { Approval, ChatMessage, ModelTier, Project, RepoSettings, Run } from '../../server/src/types.ts';
 
 export type { Approval, ChatMessage, ModelTier, Project, RepoSettings, Run };
-export { LANGUAGES } from '../../server/src/types.ts';
+export { LANGUAGES, LICENSES } from '../../server/src/types.ts';
 
 export interface AgentInfo {
   id: string;
@@ -9,6 +9,8 @@ export interface AgentInfo {
   room: string;
   model: ModelTier;
   effort: string;
+  engine: 'claude' | 'codex';
+  engineModel: string | null;
   essential: boolean;
   order: number;
 }
@@ -50,6 +52,9 @@ export interface Doctor {
   git: string | null;
   gh: string | null;
   ghLoggedIn: boolean;
+  codexBin: string | null;
+  codexVersion: string | null;
+  codexLoggedIn: boolean;
 }
 
 export interface AppState {
@@ -78,11 +83,17 @@ export interface RunEvent {
 }
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const res = await fetch(path, {
-    method,
-    headers: { 'Content-Type': 'application/json', 'X-Engage': '1' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      method,
+      headers: { 'Content-Type': 'application/json', 'X-Engage': '1' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    // The browser could not reach the server at all: it is not running.
+    throw new Error('O Engage está desligado. Abra o atalho "Engage" na área de trabalho e tente de novo.');
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
   return data as T;
@@ -102,7 +113,7 @@ export const api = {
     id: string,
     body: { repo?: Partial<RepoSettings>; languages?: string[]; crew?: Record<string, { enabled?: boolean; focus?: string }> },
   ) => call<Project>('PATCH', `/api/projects/${id}/options`, body),
-  editGithub: (id: string, body: { visibility?: 'public' | 'private'; description?: string; topics?: string[] }) =>
+  editGithub: (id: string, body: { visibility?: 'public' | 'private'; description?: string; topics?: string[]; protectMain?: boolean }) =>
     call<Project>('PATCH', `/api/projects/${id}/github`, body),
   stopRun: (id: string) => call('POST', `/api/runs/${id}/stop`),
   setModel: (agentId: string, model: ModelTier | null) => call('POST', `/api/agents/${agentId}/model`, { model }),
@@ -158,11 +169,23 @@ export const AREA_LABEL: Record<string, string> = {
 
 /** Each language in its own name, as the Translator shows it in the app. */
 export const LANGUAGE_LABEL: Record<string, string> = {
+  en: 'English (padrão)',
   'pt-BR': 'Português (Brasil)',
-  en: 'English',
   ru: 'Русский',
   fr: 'Français',
   es: 'Español',
+};
+
+export const LICENSE_LABEL: Record<string, string> = {
+  MIT: 'MIT (simples, permissiva)',
+  'Apache-2.0': 'Apache 2.0 (permissiva + patentes)',
+  'GPL-3.0-only': 'GPL 3.0 (copyleft)',
+  'AGPL-3.0-only': 'AGPL 3.0 (copyleft, inclui uso em servidor)',
+  'LGPL-3.0-only': 'LGPL 3.0 (copyleft fraca, bom p/ libs)',
+  'MPL-2.0': 'MPL 2.0 (copyleft por arquivo)',
+  'BSD-3-Clause': 'BSD 3-Clause (permissiva)',
+  Unlicense: 'Unlicense (domínio público)',
+  none: 'Nenhuma (todos os direitos reservados)',
 };
 
 export const RANK: Record<ModelTier, string> = { opus: 'Comando', sonnet: 'Ciências', haiku: 'Operações' };

@@ -98,7 +98,7 @@ function ApprovalCard({ approval: a, projectName, onChanged }: { approval: Appro
           )}
           {d.repo && (
             <p className="muted">
-              Repositório: {d.repo.name} ({d.repo.visibility === 'public' ? 'público' : 'privado'}) · {d.repo.description}
+              Repositório: {d.repo.name} ({d.repo.visibility === 'public' ? 'público' : 'privado'}, licença {d.repo.license ?? 'MIT'}) · {d.repo.description}
             </p>
           )}
           <p className="muted small">Dica: clique nos tripulantes na vila para ligar/desligar cada um, escolher idiomas ou mudar o repositório.</p>
@@ -114,6 +114,24 @@ function ApprovalCard({ approval: a, projectName, onChanged }: { approval: Appro
               <>
                 <dt>Visibilidade</dt>
                 <dd>{d.visibility === 'public' ? 'Público' : 'Privado'}</dd>
+              </>
+            )}
+            {d.license && (
+              <>
+                <dt>Licença</dt>
+                <dd>{d.license === 'none' ? 'Nenhuma (todos os direitos reservados)' : d.license}</dd>
+              </>
+            )}
+            {d.protectMain !== undefined && (
+              <>
+                <dt>Main</dt>
+                <dd>{d.protectMain ? 'Protegida: só PR aprovado pelo code owner' : 'Sem proteção'}</dd>
+              </>
+            )}
+            {Array.isArray(d.assets) && (
+              <>
+                <dt>Downloads</dt>
+                <dd>{d.assets.length ? (d.assets as string[]).join(', ') : 'nenhum arquivo para baixar'}</dd>
               </>
             )}
             {Array.isArray(d.topics) && d.topics.length > 0 && (

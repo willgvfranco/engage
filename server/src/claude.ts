@@ -3,6 +3,7 @@ import { existsSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { promisify } from 'node:util';
+import { codexStatus, locateCodex } from './codex.ts';
 import { parseStreamLine, type StreamEvent } from './streamParser.ts';
 import type { AgentDef, Effort, ModelTier } from './types.ts';
 
@@ -72,6 +73,9 @@ export interface Doctor {
   gh: string | null;
   ghBin: string | null;
   ghLoggedIn: boolean;
+  codexBin: string | null;
+  codexVersion: string | null;
+  codexLoggedIn: boolean;
   checkedAt: number;
 }
 
@@ -102,6 +106,8 @@ export async function runDoctor(): Promise<Doctor> {
   const ghBin = await locateGh();
   const gh = ghBin ? await tryExec(ghBin, ['--version']) : { ok: false, out: '' };
   const ghAuth = gh.ok && ghBin ? await tryExec(ghBin, ['auth', 'status']) : { ok: false, out: '' };
+  const codexBin = await locateCodex();
+  const codex = await codexStatus(codexBin);
   return {
     claudeBin,
     claudeVersion,
@@ -110,6 +116,9 @@ export async function runDoctor(): Promise<Doctor> {
     gh: gh.ok ? gh.out.split(/\r?\n/)[0] : null,
     ghBin: gh.ok ? ghBin : null,
     ghLoggedIn: ghAuth.ok,
+    codexBin,
+    codexVersion: codex.version,
+    codexLoggedIn: codex.loggedIn,
     checkedAt: Date.now(),
   };
 }
