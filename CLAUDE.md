@@ -1,7 +1,7 @@
 # Engage
 
 Local "software house" of AI agents that polishes raw, vibe-coded apps into portfolio-ready
-GitHub repositories. A PM agent diagnoses, the owner approves, QA / Security / Designer work in
+GitHub repositories. A PM agent diagnoses, the owner approves, QA / Security / Designer / Integrator (MCP server) work in
 parallel on git worktrees, the PM merges, the Translator makes the app multilingual, QA revalidates, the Releaser documents and tags, and
 Engage pushes after a second approval. Finance watches spend and throttles the crew.
 The UI is a 2D top-down village (canvas) where each crew member walks to their room and works.

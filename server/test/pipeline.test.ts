@@ -81,19 +81,19 @@ describe('pipeline', () => {
     await until(stageIs(project.id, 'push_review'), 'push review');
 
     const wt = join(p1.workdir, 'wt-integration');
-    for (const f of ['qa.txt', 'security.txt', 'designer.txt', 'translator.txt', 'releaser.txt']) {
+    for (const f of ['qa.txt', 'security.txt', 'designer.txt', 'integrator.txt', 'translator.txt', 'releaser.txt']) {
       expect(existsSync(join(wt, f)), f).toBe(true);
     }
     const runs = store.listRuns({ projectId: project.id });
     expect(runs.every((r) => r.status === 'done')).toBe(true);
-    expect(runs.map((r) => r.agentId).sort()).toEqual(['designer', 'pm', 'qa', 'qa', 'releaser', 'security', 'translator']);
+    expect(runs.map((r) => r.agentId).sort()).toEqual(['designer', 'integrator', 'pm', 'qa', 'qa', 'releaser', 'security', 'translator']);
     // Designer and Translator run on Codex: tokens are tracked, the Claude budget is not spent.
     const codex = ['designer', 'translator'];
     expect(runs.filter((r) => !codex.includes(r.agentId)).every((r) => r.costUsd > 0 && r.toolCalls === 1)).toBe(true);
     expect(runs.filter((r) => codex.includes(r.agentId)).every((r) => r.costUsd === 0 && r.toolCalls === 2 && r.outputTokens > 0)).toBe(true);
 
     const reports = orch.projectDetail(project.id)!.reports.map((r) => r.name).sort();
-    expect(reports).toEqual(['designer.md', 'qa-revalidate.md', 'qa.md', 'release.json', 'releaser.md', 'security.md', 'translator.md']);
+    expect(reports).toEqual(['designer.md', 'integrator.md', 'qa-revalidate.md', 'qa.md', 'release.json', 'releaser.md', 'security.md', 'translator.md']);
 
     const push = store.pendingApproval('push', project.id)!;
     expect(push.details).toMatchObject({ mode: 'new', repo: 'fake-app', visibility: 'private', version: '1.0.0', topics: ['javascript', 'demo'] });
@@ -173,7 +173,7 @@ describe('pipeline', () => {
     // ...so the polish runs wait in the queue and Finance asks the owner.
     const budget = await until(() => store.pendingApproval('budget', null), 'budget approval');
     expect(orch.financeSnapshot()).toMatchObject({ level: 'halt', running: 0 });
-    expect(store.listRuns({ projectId: project.id }).filter((r) => r.status === 'queued').length).toBe(3);
+    expect(store.listRuns({ projectId: project.id }).filter((r) => r.status === 'queued').length).toBe(4);
 
     orch.setBudgets({ window5hUsd: 100 });
     orch.decide(budget.id, 'reject');

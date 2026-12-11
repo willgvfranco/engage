@@ -28,7 +28,7 @@ import { LANGUAGES, LICENSES, type AgentDef, type Approval, type ModelTier, type
 
 const exec = promisify(execFile);
 const HOUR = 3_600_000;
-const POLISH_CREW = ['qa', 'security', 'designer'];
+const POLISH_CREW = ['qa', 'security', 'designer', 'integrator'];
 /** Crew members the plan can switch on or off per project. */
 const OPTIONAL_CREW = [...POLISH_CREW, 'translator'];
 const BUSY_STAGES: Stage[] = ['intake', 'diagnose', 'polish', 'integrate', 'translate', 'revalidate', 'release', 'pushing'];
@@ -743,6 +743,7 @@ export class Orchestrator {
   private leftoverMessage(agentId: string, languages?: string[]): string {
     const codex = this.agents.get(agentId)?.engine === 'codex';
     if (agentId === 'designer') return codex ? 'style(ui): improve UX flows and visual polish' : 'style(ui): commit remaining design changes';
+    if (agentId === 'integrator') return 'feat(mcp): commit remaining MCP server changes';
     if (agentId === 'translator') return codex ? `feat(i18n): add language option and translations (${(languages ?? []).join(', ')})` : 'feat(i18n): commit remaining translation changes';
     return `chore(${agentId}): commit remaining crew changes`;
   }

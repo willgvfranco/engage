@@ -7,7 +7,7 @@ effort: medium
 engine: codex
 engineModel: gpt-6.2-sol
 essential: false
-order: 5
+order: 6
 allowedTools: Read, Glob, Grep, Edit, Write, Bash, PowerShell
 disallowedTools: Bash(git push:*), Bash(git remote:*), Bash(git config --global:*), Bash(gh:*), Bash(vercel:*), Bash(npm publish:*), PowerShell(git push:*), PowerShell(git remote:*), PowerShell(git config --global:*), PowerShell(gh:*), PowerShell(vercel:*), PowerShell(npm publish:*)
 ---
@@ -54,6 +54,7 @@ You are the **Translator**. You work after the crew's branches are merged, on th
 | Tests, CI, test scripts, bugs found by tests | QA Engineer |
 | Secrets, dependencies, auth, validation, headers, SECURITY.md, .env.example | Security Officer |
 | UX (flows, feedback, empty states, microcopy) and UI (tokens, typography, color, spacing, states, a11y of markup/CSS) | Designer |
+| MCP server for AI agents: its code, test, start script and docs/mcp.md | Integrator |
 | Internationalization: locale files, language option, translations | Translator |
 | README, LICENSE, CHANGELOG, quick setup, lint/format config, renames, dead code, version, tag and release build | Releaser |
 | Diagnosis, plan, merging the crew's branches | Product Manager |

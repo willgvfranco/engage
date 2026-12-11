@@ -68,13 +68,14 @@ describe('agent definitions', () => {
 
   it('ships the whole crew, all on medium effort, nobody allowed to push', () => {
     const agents = loadAgents(join(import.meta.dirname, '..', '..', 'agents'));
-    expect([...agents.keys()]).toEqual(['pm', 'qa', 'security', 'designer', 'translator', 'releaser', 'finance']);
+    expect([...agents.keys()]).toEqual(['pm', 'qa', 'security', 'designer', 'integrator', 'translator', 'releaser', 'finance']);
     for (const a of agents.values()) {
       expect(a.effort).toBe('medium');
       expect(a.allowedTools.some((t) => /git push|gh:/.test(t))).toBe(false);
     }
     expect(agents.get('designer')!.essential).toBe(false);
     expect(agents.get('translator')!.essential).toBe(false);
+    expect(agents.get('integrator')).toMatchObject({ essential: false, engine: 'claude', model: 'sonnet' });
     for (const id of ['designer', 'translator']) expect(agents.get(id)).toMatchObject({ engine: 'codex', engineModel: 'gpt-6.2-sol', effort: 'medium' });
     expect(agents.get('releaser')!.engine).toBe('claude');
     expect(agents.get('finance')!.model).toBe('haiku');

@@ -7,6 +7,7 @@ const SKIN: Record<string, string> = {
   designer: '#e8b48f',
   releaser: '#d9a07a',
   translator: '#c48a64',
+  integrator: '#e0a982',
   finance: '#f3d2b3',
 };
 
@@ -17,6 +18,7 @@ const HAIR: Record<string, string> = {
   designer: '#6b2fa3',
   releaser: '#d6c06b',
   translator: '#2f7f7a',
+  integrator: '#2b2b2b',
   finance: '#5a5a5a',
 };
 

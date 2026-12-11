@@ -16,6 +16,7 @@ export const MONITORS: Record<string, { x: number; y: number; w: number; h: numb
   designer: { x: 81, y: 300, w: 14, h: 13 },
   releaser: { x: 467, y: 298, w: 10, h: 7 },
   translator: { x: 765, y: 92, w: 10, h: 7 },
+  integrator: { x: 765, y: 298, w: 10, h: 7 },
 };
 
 /** Live panels drawn every frame. */
@@ -329,6 +330,7 @@ function floors(ctx: Ctx) {
     else if (room.id === 'treasury') woodFloor(ctx, room, '#8a5a36', 21);
     else if (room.id === 'studio') woodFloor(ctx, room, '#d8b07c', 23);
     else if (room.id === 'school') carpet(ctx, room, '#7b5aa6', 'rgba(255,255,255,0.16)', 17);
+    else if (room.id === 'hub') tileFloor(ctx, room, '#3e4655', '#353c4a', 8);
     else woodFloor(ctx, room, '#a7805a', 29);
     // soft shadow cast by the back wall and the side walls
     const r = interior(room);
@@ -905,19 +907,48 @@ function reception(ctx: Ctx) {
   }
   plant(ctx, 600, 398);
   plant(ctx, 712, 398);
-  plant(ctx, 712, 300);
-  // waiting lounge on the wider east side
-  window_(ctx, 760, 258, 22, 8);
-  window_(ctx, 820, 258, 22, 8);
-  box(ctx, 790, 257, 22, 14, '#d9c49a', 1);
-  for (let i = 0; i < 3; i++) box(ctx, 793 + i * 6.5, 260, 5, 6, ['#f0c84a', '#9ad0f0', '#f09a9a'][i], 0.6);
-  sofa(ctx, 770, 360, 56, 'up');
-  shadow(ctx, 780, 344, 36, 4);
-  box(ctx, 780, 330, 36, 14, '#9a6a44', 2);
-  ellipse(ctx, 798, 336, 4, 3, '#f0c84a');
+  plant(ctx, 708, 300);
+}
+
+/** Integrations hub: server racks, patch cables and a plug sign for the MCP server. */
+function hub(ctx: Ctx) {
+  window_(ctx, 748, 258, 20, 8);
+  // plug sign on the back wall
+  box(ctx, 784, 256, 34, 14, '#26303e', 1);
+  box(ctx, 791, 260, 9, 6, '#e5b53b', 1);
+  fill(ctx, 793, 257.5, 1.4, 2.5, '#c9ced6');
+  fill(ctx, 797, 257.5, 1.4, 2.5, '#c9ced6');
+  fill(ctx, 800, 262.5, 6, 1.2, '#e5b53b');
+  fill(ctx, 806, 260, 8, 6, '#7fd0a8');
+  // server racks with status lights
+  for (const x of [834, 856]) {
+    shadow(ctx, x, 330, 18, 4);
+    box(ctx, x, 274, 18, 56, '#2b303a', 1.5);
+    for (let r = 0; r < 6; r++) {
+      box(ctx, x + 2, 277 + r * 8.5, 14, 7, '#3d4452', 0.8);
+      ellipse(ctx, x + 5, 280.5 + r * 8.5, 0.9, 0.9, r % 3 ? '#5ad08a' : '#f0c84a', false);
+      fill(ctx, x + 8, 280 + r * 8.5, 6, 1, '#5aa2ff');
+    }
+  }
+  // patch cables from the racks to the desk
+  ctx.lineCap = 'round';
+  ctx.lineWidth = 1.4;
+  for (const [color, dy] of [
+    ['#e05a5a', 0],
+    ['#4a8ae6', 3],
+    ['#f0c84a', 6],
+  ] as const) {
+    ctx.strokeStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(843, 330);
+    ctx.bezierCurveTo(840, 350 + dy, 800, 352 + dy, 786, 322);
+    ctx.stroke();
+  }
+  desk(ctx, 756, 306, 30, '#5b6474');
+  monitor(ctx, MONITORS.integrator);
+  chair(ctx, 770, 338, '#2f6f8f');
   plant(ctx, 740, 398);
   plant(ctx, 868, 398);
-  plant(ctx, 868, 300);
 }
 
 /** Paints everything that never changes into an offscreen canvas at SCALE× resolution. */
@@ -947,6 +978,7 @@ export function paintBackground(): HTMLCanvasElement {
   lounge(ctx);
   post(ctx);
   reception(ctx);
+  hub(ctx);
   // corridor plants and water cooler stand in front of the corridor wall face
   for (const x of [11, 23, 34, 43, 53]) plant(ctx, x * T + 8, 12 * T + 15);
   shadow(ctx, 26 * T + 1, 12 * T + 15, 12, 3);

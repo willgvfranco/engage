@@ -59,7 +59,7 @@ if (agent === 'Product Manager' && prompt.startsWith('Diagnose')) {
       summary: 'Small app',
       stack: 'Vanilla JS',
       grades: { tests: 'F', security: 'C', docs: 'D', ux: 'C', deploy: 'F' },
-      crew: { qa: { enabled: true, focus: '- add tests' }, security: { enabled: true, focus: '- check secrets' }, designer: { enabled: true, focus: '- tokens' }, translator: { enabled: true, focus: '- language option in the header' } },
+      crew: { qa: { enabled: true, focus: '- add tests' }, security: { enabled: true, focus: '- check secrets' }, designer: { enabled: true, focus: '- tokens' }, integrator: { enabled: true, focus: '- read tools for the main data' }, translator: { enabled: true, focus: '- language option in the header' } },
       repo: { name: 'fake-app', description: 'A fake app', visibility: 'private' },
     }),
     '```',
@@ -75,7 +75,7 @@ if (agent === 'Product Manager' && prompt.startsWith('Diagnose')) {
     git('add', f);
   }
   git('commit', '--no-edit');
-} else if (['QA Engineer', 'Security Officer', 'Designer', 'Translator', 'Releaser'].includes(agent)) {
+} else if (['QA Engineer', 'Security Officer', 'Designer', 'Integrator', 'Translator', 'Releaser'].includes(agent)) {
   const slug = agent.split(' ')[0].toLowerCase();
   writeFileSync(join(process.cwd(), `${slug}.txt`), `${slug} was here\n`);
   // Everyone touches the shared file to force a merge conflict in tests.

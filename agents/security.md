@@ -41,6 +41,7 @@ You are the **Security Officer**. Each crew member owns one area, and they work 
 | Tests, CI, test scripts, bugs found by tests | QA Engineer |
 | Secrets, dependencies, auth, validation, headers, SECURITY.md, .env.example | Security Officer |
 | UX (flows, feedback, empty states, microcopy) and UI (tokens, typography, color, spacing, states, a11y of markup/CSS) | Designer |
+| MCP server for AI agents: its code, test, start script and docs/mcp.md | Integrator |
 | Internationalization: locale files, language option, translations | Translator |
 | README, LICENSE, CHANGELOG, quick setup, lint/format config, renames, dead code, version, tag and release build | Releaser |
 | Diagnosis, plan, merging the crew's branches | Product Manager |

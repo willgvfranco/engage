@@ -1,12 +1,13 @@
 # Engage
 
-Local AI crew that takes a raw, vibe-coded app and ships it portfolio-ready: tests, security, design polish, translations, docs and a GitHub release. Every crew member is a headless Claude Code session running on your own plan, and a deterministic Finance officer keeps spending in check.
+Local AI crew that takes a raw, vibe-coded app and ships it portfolio-ready: tests, security, design polish, an MCP server for AI agents, translations, docs and a GitHub release. Every crew member is a headless Claude Code session running on your own plan, and a deterministic Finance officer keeps spending in check.
 
 ```
 You ──► Product Manager ── diagnosis, A–F grades, plan ──► ✋ you approve
             ├── QA Engineer ─────┐
             ├── Security Officer ├──► PM merges branches ──► QA revalidates ──► Releaser ──► ✋ you approve ──► GitHub
-            └── Designer ────────┘        (Translator adds English as default, then pt-BR/ru/fr/es)
+            ├── Designer ────────┤
+            └── Integrator ──────┘        (Translator adds English as default, then pt-BR/ru/fr/es)
                     (Finance Officer watches every run)
 ```
 
@@ -18,13 +19,14 @@ You ──► Product Manager ── diagnosis, A–F grades, plan ──► ✋
 | QA Engineer | 🔵 sonnet | Unit/integration tests, Playwright E2E, responsive checks at 375/768/1440, CI workflow, bug fixes |
 | Security Officer | 🔵 sonnet | OWASP Top 10 / ASVS L1, secrets in code and git history, dependency audit, RLS, headers, `SECURITY.md` |
 | Designer (UX/UI) | 🟢 codex gpt-6.2-sol | Design tokens, type scale, WCAG AA contrast, consistent components, missing UI states, usability |
+| Integrator (MCP) | 🔵 sonnet | Decides if the app is worth exposing to AI agents; if so, adds a small stdio MCP server (read-only by default, writes behind an env flag) so users can point Claude Code or Codex at the app, plus a test and `docs/mcp.md`. Skips apps with nothing to expose |
 | Translator | 🟢 codex gpt-6.2-sol | i18n with the stack's standard library, a language option in the app's settings (English default, then Português, Русский, Français, Español), real translations. Runs after the Designer |
 | Releaser | 🔵 sonnet | Marketing-style compact README, verified one-command quick setup, chosen license, semver tag, downloadable release build. All in English |
 | Finance Officer | 🟡 haiku | Writes spending briefings. Enforcement itself is plain code (see below) |
 
 Uniform color is the model rank: 🔴 opus (command), 🔵 sonnet (science), 🟡 haiku (operations). All agents run with `--effort medium`. You can promote or demote anyone from the UI; it applies to the next run.
 
-Click any crew member in the village for per-project options: switch QA/Security/Designer/Translator on or off and edit their focus, pick the Translator's languages, and on the Releaser (the publisher, at the Post Office) choose each repository's name, description, topics and visibility. Projects already on GitHub change visibility through `gh` after a confirmation.
+Click any crew member in the village for per-project options: switch QA/Security/Designer/Integrator/Translator on or off and edit their focus, pick the Translator's languages, and on the Releaser (the publisher, at the Post Office) choose each repository's name, description, topics and visibility. Projects already on GitHub change visibility through `gh` after a confirmation.
 
 ### Codex agents
 
@@ -39,7 +41,7 @@ Agents are plain Markdown files in [`agents/`](agents/): frontmatter for model, 
 ## How it stays safe
 
 - **Your original folder is never touched.** Engage copies the project (with git history, without `node_modules`/build output) into `workspaces/<id>/repo` and snapshots uncommitted work in a commit.
-- **One git worktree per crew member** (`engage/qa`, `engage/security`, `engage/designer`), so parallel agents never edit the same checkout. The PM merges them into `engage/integration`.
+- **One git worktree per crew member** (`engage/qa`, `engage/security`, `engage/designer`, `engage/integrator`), so parallel agents never edit the same checkout. The PM merges them into `engage/integration`.
 - **Headless permissions:** runs use `--permission-mode dontAsk` with an allow-list per agent. No agent may `git push`, add remotes, or call `gh`.
 - **Two human gates:** the plan, and the push. Engage itself pushes, only after you approve. An existing repository gets a branch and a Pull Request, never a direct push to its main branch. A new repository is created **private** by default.
 - **Loopback only:** the API listens on `127.0.0.1`, rejects non-local origins, and mutating calls need an `X-Engage` header.

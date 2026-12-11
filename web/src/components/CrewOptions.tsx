@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { LANGUAGES, LANGUAGE_LABEL, LICENSES, LICENSE_LABEL, STAGE_LABEL, api, type AppState, type Project } from '../api.ts';
 
 /** Crew members the plan can switch on or off per project. */
-const OPTIONAL_CREW = ['qa', 'security', 'designer', 'translator'];
+const OPTIONAL_CREW = ['qa', 'security', 'designer', 'integrator', 'translator'];
 const BUSY = ['intake', 'diagnose', 'polish', 'integrate', 'translate', 'revalidate', 'release', 'pushing'];
 
 interface Props {
